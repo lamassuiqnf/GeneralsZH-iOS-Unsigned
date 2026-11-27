@@ -61,6 +61,7 @@
 #include "GameLogic/ScriptEngine.h"
 
 #include "GameClient/AnimateWindowManager.h"
+#include "GameClient/GXUiScale.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/ControlBarScheme.h"
 #include "GameClient/Drawable.h"
@@ -3820,7 +3821,13 @@ void ControlBar::setFullViewportHeight()
 
 void ControlBar::setScaledViewportHeight()
 {
-	TheTacticalView->setHeight(TheDisplay->getHeight() * TheGlobalData->m_viewportHeightScale);
+	// GeneralsX @feature iOS 28/11/2026 Battlefield ends where the scaled control bar starts (GXUiScale.h).
+	const GXUiScale::Transform &bar = GXUiScale::forLayout("ControlBar.wnd");
+	if (bar.active && bar.kx < 0.999f) {
+		setFullViewportHeight();
+		return;
+	}
+	TheTacticalView->setHeight((Int)GXUiScale::forLayout("ControlBar.wnd").mapY(TheDisplay->getHeight() * TheGlobalData->m_viewportHeightScale));
 }
 
 // GeneralsX @bugfix w1semannn 07/06/2026 Fix tooltip height clipping with Unicode fonts (Issue #153)

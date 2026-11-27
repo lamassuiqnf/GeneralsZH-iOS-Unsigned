@@ -177,12 +177,78 @@ static void applyDeviceDefaultLanguage()
 	writeIniKey("language", chosen);
 }
 
-static void applyGraphicsPrefs()
+// GX_UI_SCALE is percent (101–300). Pick a tap-friendly size from the window's
+// short side in points so every iPhone and iPad gets a sensible default.
+static int autoUiScalePercent(SDL_Window *window)
+{
+	int ptW = 0, ptH = 0;
+	if (window) {
+		SDL_GetWindowSize(window, &ptW, &ptH);
+	}
+	if (ptW <= 0 || ptH <= 0) {
+		return 150;
+	}
+	const int shortSide = (ptW < ptH) ? ptW : ptH;
+	// Landscape height ≈ shortSide. Compact phones need the largest bump;
+	// large iPads are already close to desktop and only need a light bump.
+	if (shortSide <= 380) {
+		return 175; // iPhone SE / mini
+	}
+	if (shortSide <= 430) {
+		return 160; // standard iPhones
+	}
+	if (shortSide <= 500) {
+		return 150; // Plus / Max / fold-ish
+	}
+	if (shortSide <= 750) {
+		return 135; // iPad mini / small tablet
+	}
+	if (shortSide <= 900) {
+		return 125; // standard iPad
+	}
+	return 115; // iPad Pro 12.9-class
+}
+
+static int resolveUiScalePercent(SDL_Window *window)
+{
+	const char *env = getenv("GX_UI_SCALE");
+	if (env && *env) {
+		const int fromEnv = atoi(env);
+		if (fromEnv > 100 && fromEnv <= 300) {
+			return fromEnv;
+		}
+	}
+
+	const std::string pref = readIniKey("ui_scale");
+	if (!pref.empty()) {
+		// Accept "150" (percent) or legacy "1.5" (multiplier). Ignore "1"/"1.0"
+		// so first-boot defaults migrate to the auto device scale.
+		if (pref.find('.') != std::string::npos) {
+			const float mul = static_cast<float>(atof(pref.c_str()));
+			if (mul > 1.01f && mul <= 3.0f) {
+				return static_cast<int>(mul * 100.0f + 0.5f);
+			}
+		} else {
+			const int pct = atoi(pref.c_str());
+			if (pct > 100 && pct <= 300) {
+				return pct;
+			}
+		}
+	}
+	return autoUiScalePercent(window);
+}
+
+static void applyGraphicsPrefs(SDL_Window *window)
 {
 	const std::string hz = readIniKey("sim_rate", "30");
-	const std::string ui = readIniKey("ui_scale", "1.0");
 	setenv("GX_SIM_RATE", hz.c_str(), 1);
-	setenv("GX_UI_SCALE", ui.c_str(), 1);
+
+	const int uiPercent = resolveUiScalePercent(window);
+	char uiBuf[16];
+	snprintf(uiBuf, sizeof(uiBuf), "%d", uiPercent);
+	setenv("GX_UI_SCALE", uiBuf, 1);
+	writeIniKey("ui_scale", uiBuf);
+	fprintf(stderr, "INFO: GX_UI_SCALE=%s%% (device-aware interface scale)\n", uiBuf);
 }
 
 static void prepareOnline()
@@ -199,10 +265,9 @@ static void prepareOnline()
 // Returns true to continue into GameMain, false to quit (no Setup dialogs).
 bool iOSRunSetupLauncher(SDL_Window *window)
 {
-	(void)window;
 	ensureLanguagePacksFromBundle();
 	applyDeviceDefaultLanguage();
-	applyGraphicsPrefs();
+	applyGraphicsPrefs(window);
 	prepareOnline();
 
 	if (!hasGameData()) {
