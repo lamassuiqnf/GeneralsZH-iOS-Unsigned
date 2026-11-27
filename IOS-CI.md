@@ -16,6 +16,10 @@ After the run finishes (~15–30+ min cold, faster with cache):
 2. Download artifact `GeneralsZH-iOS-unsigned-<sha>`
 3. Inside: `GeneralsZH-iOS.ipa`
 
+A valid IPA must unzip to `Payload/GeneralsXZH.app/` with a real `CFBundleIdentifier`
+(e.g. `com.cnc.generalszh`). Older broken builds zipped the `.app` at the zip root and
+had an empty bundle id — those are not installable.
+
 ## Install on a device
 
 An unsigned IPA will not install from the App Store or a normal double-tap. You must resign it for your Apple ID, for example with:
