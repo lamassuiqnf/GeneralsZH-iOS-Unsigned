@@ -101,7 +101,7 @@ static bool iosHasRequiredGameData()
 	return false;
 }
 
-static void iosShowNoGameDataAndQuit()
+static void iosShowNoGameDataDialog(SDL_Window *window)
 {
 	fprintf(stderr,
 		"ERROR: No game data found in working directory.\n"
@@ -116,7 +116,7 @@ static void iosShowNoGameDataAndQuit()
 		"Files → On My iPhone/iPad → Generals ZH\n\n"
 		"Required at minimum: INIZH.big (plus base Generals *.big files).\n"
 		"Then open the app again.",
-		TheSDL3Window != nullptr ? TheSDL3Window : nullptr);
+		window);
 }
 #endif
 
@@ -573,7 +573,7 @@ int main(int argc, char* argv[])
 			if (getcwd(cwdBuf, sizeof(cwdBuf)) != nullptr) {
 				fprintf(stderr, "INFO: game-data check cwd=%s\n", cwdBuf);
 			}
-			iosShowNoGameDataAndQuit();
+			iosShowNoGameDataDialog(TheSDL3Window);
 			SDL_DestroyWindow(TheSDL3Window);
 			TheSDL3Window = nullptr;
 			ApplicationHWnd = nullptr;
