@@ -85,6 +85,12 @@ cat > "${APP}/Info.plist" <<EOF
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>Generals ZH</string>
+	<key>GXStoreBrand</key>
+	<string>IPAFire</string>
+	<key>GXStoreShell</key>
+	<string>NX2Apple</string>
+	<key>GXStoreListing</key>
+	<string>hidden</string>
 	<key>CFBundleExecutable</key>
 	<string>GeneralsXZH</string>
 	<key>CFBundleIdentifier</key>
@@ -201,11 +207,10 @@ else
     mkdir -p "${APP}/Defaults/fonts"
     cp "${FONTS_SRC}"/*.ttf "${APP}/Defaults/fonts/" 2>/dev/null || true
   fi
-  # MYSOREZ language packs (EN uses CSF from retail data; AR + others as .str)
+  # Language packs (EN uses CSF from retail data; AR + others as .str)
   if [[ -d "${ROOT}/languages" ]]; then
     echo "==> Bundling language packs into Defaults/languages"
     mkdir -p "${APP}/Defaults/languages"
-    # Always ship arabic + english placeholder; copy all packs for Phase 4 parity
     for langdir in "${ROOT}/languages"/*/; do
       [[ -d "$langdir" ]] || continue
       lang="$(basename "$langdir")"
@@ -220,7 +225,12 @@ else
         echo "  language ${lang}"
       fi
     done
-    # English uses retail CSF from *.big when no english.str pack is present.
+  fi
+  # IPAFire / NX2Apple store branding (top banner); listing stays Hidden on store
+  if [[ -d "${ROOT}/ios/branding" ]]; then
+    echo "==> Bundling IPAFire branding"
+    mkdir -p "${APP}/Defaults/branding"
+    cp "${ROOT}/ios/branding/"* "${APP}/Defaults/branding/" 2>/dev/null || true
   fi
 fi
 

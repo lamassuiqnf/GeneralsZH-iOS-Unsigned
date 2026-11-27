@@ -119,7 +119,7 @@ static void iosShowNoGameDataDialog(SDL_Window *window)
 		window);
 }
 
-// Implemented in iOSLauncher.cpp — MYSOREZ Setup parity (language / data / online gate).
+// Implemented in iOSLauncher.cpp — silent iOS boot (language / data / online).
 bool iOSRunSetupLauncher(SDL_Window *window);
 #endif
 
@@ -147,7 +147,7 @@ SDL_Window* TheSDL3Window = nullptr;
 // Format %s is replaced with language code in GameTextManager::init()
 // GeneralsX @bugfix BenderAI 13/02/2026 - Fix case-sensitivity on Linux (generals.csf vs Generals.csf)
 const Char *g_csfFile = "data/%s/generals.csf";  ///< CSF file path (lowercase for Linux compatibility)
-// MYSOREZ language packs install as data/<lang>/generals.str (arabic, english, …)
+// Language packs install as data/<lang>/generals.str (arabic, english, …)
 const Char *g_strFile = "data/%s/generals.str";
 
 // Extern declarations (from GameMain.cpp)
