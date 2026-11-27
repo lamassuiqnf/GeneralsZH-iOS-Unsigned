@@ -201,6 +201,27 @@ else
     mkdir -p "${APP}/Defaults/fonts"
     cp "${FONTS_SRC}"/*.ttf "${APP}/Defaults/fonts/" 2>/dev/null || true
   fi
+  # MYSOREZ language packs (EN uses CSF from retail data; AR + others as .str)
+  if [[ -d "${ROOT}/languages" ]]; then
+    echo "==> Bundling language packs into Defaults/languages"
+    mkdir -p "${APP}/Defaults/languages"
+    # Always ship arabic + english placeholder; copy all packs for Phase 4 parity
+    for langdir in "${ROOT}/languages"/*/; do
+      [[ -d "$langdir" ]] || continue
+      lang="$(basename "$langdir")"
+      [[ "$lang" == "README.md" ]] && continue
+      if [[ -f "${langdir}/generals.str" ]] || [[ -f "${langdir}/generalszh.str" ]]; then
+        mkdir -p "${APP}/Defaults/languages/${lang}"
+        if [[ -f "${langdir}/generals.str" ]]; then
+          cp "${langdir}/generals.str" "${APP}/Defaults/languages/${lang}/generals.str"
+        else
+          cp "${langdir}/generalszh.str" "${APP}/Defaults/languages/${lang}/generals.str"
+        fi
+        echo "  language ${lang}"
+      fi
+    done
+    # English uses retail CSF from *.big when no english.str pack is present.
+  fi
 fi
 
 # Ad-hoc sign so iOS has a Mach-O signature; sideload tools then re-sign with

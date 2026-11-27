@@ -50,8 +50,8 @@
     #if defined(__APPLE__)
         #include <TargetConditionals.h>
     #endif
-    // iOS has no fontconfig; fonts resolve from a bundled fonts/ directory instead
-    #if !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+    // iOS/Android have no fontconfig; fonts resolve from a bundled fonts/ directory instead
+    #if !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE) && !defined(__ANDROID__)
         #include <fontconfig/fontconfig.h>
     #endif
 #endif
@@ -69,7 +69,14 @@ class FontCharsClassCharDataStruct
 	W3DMPO_CODE(FontCharsClassCharDataStruct)
 public:
 	WCHAR				Value;
+	// Width is the width of this glyph's cell in the atlas. It may be wider
+	// than the typographic advance, because a glyph's bitmap can legitimately
+	// overhang its advance and must not be clipped.
 	short				Width;
+	// GeneralsX @bugfix Android port 30/07/2026 the layout advance, kept
+	// separate from the atlas cell width above. Zero means "not set" (the GDI
+	// path), in which case Get_Char_Spacing falls back to the legacy formula.
+	short				Advance = 0;
 	uint16 *		Buffer;
 };
 
@@ -105,7 +112,10 @@ public:
 
 	int Get_Extra_Overlap() {return PixelOverlap;}
 
-	void	Blit_Char( WCHAR ch, uint16 *dest_ptr, int dest_stride, int x, int y );
+	// GeneralsX @bugfix Android port 31/07/2026 dest_ptr's true pixel size is
+	// no longer assumed to be 16-bit -- see the call site in
+	// Render2DSentenceClass::Build_Sentence_Not_Centered for why.
+	void	Blit_Char( WCHAR ch, void *dest_ptr, int dest_stride, int dest_bytes_per_pixel, int x, int y );
 
 private:
 
@@ -125,6 +135,9 @@ private:
 	void							Free_Freetype_Font( void );
 	const FontCharsClassCharDataStruct *	Store_Freetype_Char( WCHAR ch );
 	const char *					Locate_Font_FontConfig( const char *font_name );
+	// GeneralsX @bugfix Android port 27/09/2026 Per-glyph fallback for scripts the base face lacks (CJK, Hangul, Arabic)
+	void							Load_Freetype_Fallback_Faces( void );
+	FT_Face							Find_Freetype_Fallback_Face( WCHAR ch, FT_UInt *glyph_index );
 #endif
 	
 	void							Update_Current_Buffer( int char_width );
@@ -160,6 +173,10 @@ private:
 	FT_Library							FTLibrary;
 	FT_Face								FTFace;
 	StringClass							FreetypeFontPath;
+	enum { MAX_FT_FALLBACK_FACES = 12 };
+	FT_Face								FTFallbackFaces[MAX_FT_FALLBACK_FACES];
+	int									FTFallbackFaceCount;
+	bool									FTFallbackFacesLoaded;
 #endif
 	
 	FontCharsClassCharDataStruct *					ASCIICharArray[256];
@@ -179,6 +196,16 @@ public:
 	~Render2DSentenceClass();
 
 	void				Render ();
+
+	// GeneralsX @perf Android port 09/05/2026 Releases the shared glyph-atlas
+	// recycle pool (see render2dsentence.cpp). Call on device reset/shutdown --
+	// the pool intentionally outlives individual sentence objects.
+	static void		Flush_Recycled_Textures ();
+
+	// GeneralsX @feature Android port 27/09/2026 TRUE when the text is laid out right to left
+	// (it contains an Arabic/Persian/Hebrew letter). Callers that place a left-aligned sentence
+	// inside a box use this to right-align it instead, as RTL text reads from the right edge.
+	static bool		Is_RTL_Text (const WCHAR *text);
 	virtual	void	Reset ();
 	void				Reset_Polys ();
 
@@ -243,6 +270,13 @@ private:
 		SurfaceClass *		Surface;
 		RectClass			ScreenRect;
 		RectClass			UVRect;
+		// GeneralsX @feature Android port 27/09/2026 What Mirror_RTL_Lines needs per chunk: the
+		// width of a blitted leading space, whether the word continues in the next chunk (split
+		// at the texture edge), and whether it holds strong RTL/LTR characters.
+		float					LeadPad;
+		bool					JoinsNext;
+		bool					HasRTL;
+		bool					HasLTR;
 
 		bool operator== (const SentenceDataStruct &src)	{ return false; }
 		bool operator!= (const SentenceDataStruct &src)	{ return true; }
@@ -269,7 +303,9 @@ private:
 	//
 	void	Reset_Sentence_Data ();
 	void	Build_Textures ();
-	void	Record_Sentence_Chunk ();
+	void	Record_Sentence_Chunk (bool joins_next = false);
+	void	Note_Chunk_Char (WCHAR ch);
+	void	Mirror_RTL_Lines (int *hkX, int *hkY);
 	void	Allocate_New_Surface (const WCHAR *text, bool justCalcExtents = false);
 	void	Release_Pending_Surfaces ();
 	void	Build_Sentence_Centered (const WCHAR *text, int *hkX, int *hkY);
@@ -286,6 +322,14 @@ private:
 	Vector2											Cursor;
 	Vector2i										TextureOffset;
 	int													TextureStartX;
+	// GeneralsX @bugfix Android port 30/07/2026 how far the last blitted glyph's
+	// cell spills past the advance we stepped by. Record_Sentence_Chunk has to
+	// include it, or the final glyph of every chunk loses its tail.
+	int													LastCharOverhang;
+	// GeneralsX @feature Android port 27/09/2026 RTL layout state, see Mirror_RTL_Lines.
+	float												PendingLeadPad;
+	bool												ChunkHasRTL;
+	bool												ChunkHasLTR;
 	int													CurrTextureSize;
 	int													TextureSizeHint;
 	SurfaceClass *							CurSurface;
@@ -298,8 +342,11 @@ private:
 	bool												ParseHotKey;
 	bool												useHardWordWrap;
 
-	uint16 *										LockedPtr;
+	// GeneralsX @bugfix Android port 31/07/2026 no longer typed uint16* --
+	// see Blit_Char in render2dsentence.h and its call sites.
+	void *											LockedPtr;
 	int													LockedStride;
+	int													LockedBytesPerPixel;
 	TextureClass *							CurTexture;
 	ShaderClass									Shader;
 };

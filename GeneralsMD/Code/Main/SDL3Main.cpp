@@ -118,6 +118,9 @@ static void iosShowNoGameDataDialog(SDL_Window *window)
 		"Then open the app again.",
 		window);
 }
+
+// Implemented in iOSLauncher.cpp — MYSOREZ Setup parity (language / data / online gate).
+bool iOSRunSetupLauncher(SDL_Window *window);
 #endif
 
 // GLOBAL COMMAND LINE ARGUMENTS
@@ -144,7 +147,8 @@ SDL_Window* TheSDL3Window = nullptr;
 // Format %s is replaced with language code in GameTextManager::init()
 // GeneralsX @bugfix BenderAI 13/02/2026 - Fix case-sensitivity on Linux (generals.csf vs Generals.csf)
 const Char *g_csfFile = "data/%s/generals.csf";  ///< CSF file path (lowercase for Linux compatibility)
-const Char *g_strFile = "data/Generals.str";     ///< STR file path
+// MYSOREZ language packs install as data/<lang>/generals.str (arabic, english, …)
+const Char *g_strFile = "data/%s/generals.str";
 
 // Extern declarations (from GameMain.cpp)
 extern Int GameMain();
@@ -568,12 +572,15 @@ int main(int argc, char* argv[])
 #if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
 		// Prefer a visible window so the message box / empty state is not a black kill.
 		SDL_ShowWindow(TheSDL3Window);
-		if (!iosHasRequiredGameData()) {
+		if (!iOSRunSetupLauncher(TheSDL3Window)) {
 			char cwdBuf[1024] = {0};
 			if (getcwd(cwdBuf, sizeof(cwdBuf)) != nullptr) {
-				fprintf(stderr, "INFO: game-data check cwd=%s\n", cwdBuf);
+				fprintf(stderr, "INFO: launcher exit cwd=%s hasData=%d\n",
+					cwdBuf, iosHasRequiredGameData() ? 1 : 0);
 			}
-			iosShowNoGameDataDialog(TheSDL3Window);
+			if (!iosHasRequiredGameData()) {
+				iosShowNoGameDataDialog(TheSDL3Window);
+			}
 			SDL_DestroyWindow(TheSDL3Window);
 			TheSDL3Window = nullptr;
 			ApplicationHWnd = nullptr;

@@ -44,6 +44,9 @@
 //----------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/GXManagedMods.h"
+#include <cstdlib>
+#include <cctype>
 
 #include "GameClient/GameText.h"
 #include "Common/Language.h"
@@ -55,7 +58,13 @@
 #include "Common/GlobalData.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
+#include "Common/ArchiveFileSystem.h"
+#include "Common/ArchiveFile.h"
+#include "Common/LocalFileSystem.h"
 #include "Common/version.h"
+#include <map>
+#include <string>
+#include <vector>
 
 
 
@@ -170,6 +179,13 @@ class GameTextManager : public GameTextInterface
 		StringInfo			*m_fallbackStringInfo;
 		StringLookUp		*m_fallbackStringLUT;
 		Int						m_fallbackTextCount;
+		// GeneralsX @feature Android port 18/10/2026 Labels a mod added or changed, consulted before
+		// the language pack (see init()).
+		StringInfo			*m_overrideStringInfo;
+		StringLookUp		*m_overrideStringLUT;
+		Int						m_overrideTextCount;
+		void						buildModTextLayers( Int format, const AsciiString& textLanguage );
+		static StringLookUp *makeLUT( StringInfo *info, Int count );
 		Bool						m_initialized;
 #if defined(RTS_DEBUG)
 		Bool						m_jabberWockie;
@@ -206,6 +222,89 @@ static int __cdecl			compareLUT ( const void *,  const void*);
 //----------------------------------------------------------------------------
 //         Private Data
 //----------------------------------------------------------------------------
+
+// GeneralsX @feature Android port 24/09/2026 Strings the installed game data does not have.
+//
+// Two sources of labels reach fetch() with no entry in any generals.csf:
+//   - the Steam release's patch archives: PatchWindow.big adds a "Custom Mission" button
+//     labelled GUI:CustomMission and a menu whose start button is GUI:StartCustomMission,
+//     and the only text for them is PatchData.big's Data\Patch.str -- English, and read by
+//     nothing but the executable that shipped with it;
+//   - buttons this port adds itself (the touch force-attack button, issue #25).
+//
+// Translations of these labels belong in the language packs, like every other string:
+// languages/<language>/generals.str carries them, one file per language
+// (languages/README.md). What is here is only the English text, answered last, after every
+// table the game loaded has missed -- so an English game, or an official non-English .csf
+// that no pack replaces, still shows words instead of "MISSING".
+//
+// One label is not given text at all: the patch's "START GAME" is the skirmish menu's
+// own "PLAY GAME", which already exists in every language the game ships in and in every
+// pack made for it. Pointing at it is better than translating it a second time.
+struct GXLabelAlias
+{
+	const char *label;
+	const char *existingLabel;
+};
+
+static const GXLabelAlias s_gxLabelAliases[] =
+{
+	{ "GUI:StartCustomMission", "GUI:StartGame" },
+};
+
+struct GXEnglishDefault
+{
+	const char *label;
+	const wchar_t *text;
+};
+
+static const GXEnglishDefault s_gxEnglishDefaults[] =
+{
+	// GeneralsX @feature Android port 19/10/2026 GeneralsOnline lobby and sign-in messages, translated
+	// in the language packs (owner: such errors were English in every language).
+	{ "GX:ChatTooFast", L"You are sending messages too quickly. Please wait a moment." },
+	{ "GX:ChatCommands", L"The following commands are available:" },
+	{ "GX:ChatCommandName", L"/name <value> - Changes your display name - Example: /name General Granger" },
+	{ "GX:NameLength", L"Your new name must be between 3 and 16 characters." },
+	{ "GX:RelayForced", L"Relays are now forced on. You will only be able to join lobbies where the same option has been set. Use /allowrelay to reset this" },
+	{ "GX:RelayOptional", L"Relays are now optional again. You will only be able to join lobbies where the same option has been set. Use /forcerelay to reset this" },
+	{ "GX:FilterAll", L"Filter: All" },
+	{ "GX:Filter1v1", L"Filter: 1v1" },
+	{ "GX:FilterTeam", L"Filter: Team Games" },
+	{ "GX:FilterFFA", L"Filter: FFA" },
+	{ "GX:FilterAOD", L"Filter: AOD" },
+	{ "GX:NoRooms", L"ERROR: No rooms are available. Try logging in again." },
+	{ "GX:LobbyListOutdated", L"Your lobby list is outdated. Hit refresh to see the latest servers." },
+	{ "GX:JoinPcHost", L"Games hosted on the PC client cannot be joined from Android: cross-play with the PC is switched off at the GeneralsOnline developers' request. Games hosted from Android can be joined normally." },
+	{ "GX:JoinModded", L"You have modified INI files or a modification." },
+	{ "GX:JoinIniDiffers", L"This game's data differs from yours: its host plays with other game files or a mod. Games whose host has the same files as you can be joined." },
+	{ "GX:FriendsListFull", L"Cannot send a friend request: your friends list is full." },
+	{ "GX:CommunicatorHint", L"Press F5 or INSERT to bring up the communicator at any time (including in-game)." },
+	{ "GX:AccountBanned", L"Account Banned" },
+	{ "GX:BannedAppeal", L"You are banned. You can file an appeal in Discord." },
+	{ "GX:LoggingIn", L"Logging In" },
+	{ "GX:LoggedIn", L"Logged in!" },
+	{ "GX:ContinueInBrowser", L"Please continue in your web browser" },
+	{ "GX:FriendOffline", L"%hs went offline" },
+	{ "GX:FriendAccepted", L"%hs accepted your friend request." },
+	{ "GX:ForcedReady", L"All players have been forced to ready up." },
+	{ "GX:Connecting", L"Connecting..." },
+	{ "GX:GroupCleared", L"Group %d cleared" },
+	{ "GUI:CustomMission",     L"CUSTOM MISSION" },
+	{ "GX:ForceAttack",        L"Force Attack" },
+	{ "GX:ToolTipForceAttack", L"Attack whatever you tap, even your own units or empty ground, until you press this again" },
+	{ "GX:BuilderPageMore",        L"More Orders" },
+	{ "GX:ToolTipBuilderPageMore", L"Show more orders: force attack, waypoints, scatter, formation" },
+	{ "GX:BuilderPageBack",        L"Back" },
+	{ "GX:ToolTipBuilderPageBack", L"Back to this unit's own buttons" },
+	{ "GX:Scatter",                L"Scatter" },
+	{ "GX:ToolTipScatter",         L"The selected units spread out from their centre, away from artillery and bombs" },
+	{ "GX:Formation",              L"Formation" },
+	{ "GX:ToolTipFormation",       L"The selected units keep their places and move together at the speed of the slowest. Press again to break the formation" },
+	// GeneralsOnline buttons the original menus do not have (score screen, player info).
+	{ "GX:ViewMatchOnline",    L"VIEW MATCH ONLINE" },
+	{ "GX:Logout",             L"LOGOUT" },
+};
 
 
 
@@ -253,6 +352,9 @@ GameTextManager::GameTextManager()
 	m_fallbackStringInfo(nullptr),
 	m_fallbackStringLUT(nullptr),
 	m_fallbackTextCount(0),
+	m_overrideStringInfo(nullptr),
+	m_overrideStringLUT(nullptr),
+	m_overrideTextCount(0),
 	m_initialized(FALSE),
 	m_noStringList(nullptr),
 #if defined(RTS_DEBUG)
@@ -292,8 +394,42 @@ extern const Char *g_csfFile;
 
 void GameTextManager::init()
 {
+	// GeneralsX @feature Android port 09/09/2026 The language of the TEXT, which is not
+	// necessarily the language of the game.
+	//
+	// GetRegistryLanguage() answers "which localised build is this", and the whole engine
+	// leans on it: header templates, fonts, the command map, and through those the menu
+	// artwork. A language pack is none of that -- it is a string table, and pointing the
+	// engine's language at it swapped Zero Hour's branding for the base Generals one, because
+	// those were the assets that still resolved under the new name.
+	//
+	// So a pack sets GENERALSX_TEXT_LANGUAGE and only this function reads it. Without it,
+	// nothing changes anywhere: the game's own language answers, exactly as before.
+	AsciiString textLanguage;
+	{
+		const char *packLanguage = getenv("GENERALSX_TEXT_LANGUAGE");
+		textLanguage = (packLanguage != nullptr && packLanguage[0] != '\0')
+			? AsciiString(packLanguage)
+			: GetRegistryLanguage();
+	}
+
 	AsciiString csfFile;
-	csfFile.format(g_csfFile, GetRegistryLanguage().str());
+	csfFile.format(g_csfFile, textLanguage.str());
+
+	// GeneralsX @feature Android port 09/09/2026 The .str path may now be per-language.
+	//
+	// g_strFile was a single fixed path, "data/Generals.str" -- one file, no language in it,
+	// a development convenience that shipped installs never contained. The CSF path next to
+	// it has always been per-language ("data/%s/generals.csf"), so this makes the two match:
+	// if the platform's g_strFile carries a %s it is filled in with the current language, and
+	// if it does not it is used verbatim, which leaves the Windows build and every tool
+	// exactly as they were.
+	AsciiString strFile;
+	if( strstr( g_strFile, "%s" ) != nullptr )
+		strFile.format( g_strFile, textLanguage.str() );
+	else
+		strFile = g_strFile;
+
 	Int format;
 
 	// GeneralsX @bugfix BenderAI 16/02/2026 - Debug CSF init
@@ -315,7 +451,7 @@ void GameTextManager::init()
 	}
 #endif
 
-	if ( m_useStringFile && getStringCount( g_strFile, m_textCount ) )
+	if ( m_useStringFile && getStringCount( strFile.str(), m_textCount ) )
 	{
 		format = STRING_FILE;
 	}
@@ -347,7 +483,7 @@ void GameTextManager::init()
 
 	if ( format == STRING_FILE )
 	{
-		if( parseStringFile( g_strFile ) == FALSE )
+		if( parseStringFile( strFile.str() ) == FALSE )
 		{
 			deinit();
 			return;
@@ -381,58 +517,306 @@ void GameTextManager::init()
 	qsort( m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT  );
 
 	// GeneralsX @bugfix BenderAI 22/05/2026 Load fallback CSF instance when a mod provides an incomplete table.
-	if ( format == CSF_FILE )
+	// GeneralsX @feature Android port 18/10/2026 Generalised: every string table there is, mods'
+	// and the game's, in the pack's language, the game's and English, and the labels a mod added
+	// or changed above the language pack (buildModTextLayers).
+	buildModTextLayers( format, textLanguage );
+}
+
+//============================================================================
+// GameTextManager::buildModTextLayers
+//============================================================================
+// GeneralsX @feature Android port 18/10/2026 Mods and the language packs together.
+//
+// A language pack (.str) translates Zero Hour's own labels. A mod brings its own generals.csf --
+// usually English -- with labels of its own (new units, buildings, tooltips) and some of the
+// game's changed. With one fallback table in the game's language, a Russian install with an
+// English mod showed MISSING for everything the mod added (4PDA, Shockwave screenshot).
+//
+// Every copy of data/<language>/generals.csf the file system has is read, for the pack's
+// language, the game's and English, highest priority first. A copy is a mod's when it is a loose
+// file or comes from an archive named with the leading '!' mods use (the same rule loadMods()
+// uses for the community patch); the first copy that is not, is the game's. Then:
+//   - override, consulted before the pack: every label a mod table has that the game's table of
+//     the same language lacks or words differently -- what the mod added or changed, in the mod's
+//     own words (and in the pack's language when the mod ships that language);
+//   - fallback, after the pack: every label of every table, first copy wins -- so nothing the
+//     game or a mod has ever shows MISSING.
+// Without a pack (format == CSF_FILE) the primary table already is the top copy, mod or not, and
+// only the fallback is built. A label the pack and the mod both have and the mod did not change
+// stays translated.
+namespace
+{
+	struct GXCsfTable
 	{
-		Int fallbackCount = 0;
-		LanguageID originalLanguage = m_language;
+		Bool isMod;
+		std::vector<StringInfo> strings;
+	};
 
-		if ( getCSFInfo(csfFile.str(), fallbackCount, m_language, 1) && fallbackCount > 0 )
+	Bool gxIsModArchiveName( const AsciiString& path )
+	{
+		const char *name = path.str();
+		const char *base = name;
+		for( const char *c = name; *c; ++c )
+			if( *c == '/' || *c == '\\' )
+				base = c + 1;
+		if( base[0] == '!' )
+			return TRUE;
+		// GeneralsX @feature Android port 18/10/2026 Also the archives of a -mod folder and of the
+		// mods turned on in the launcher's Mods screen (GXManagedMods.h).
+		if( GXManagedMods::contains( name ) )
+			return TRUE;
+		if( TheGlobalData != nullptr && TheGlobalData->m_modDir.isNotEmpty() )
 		{
-			m_fallbackStringInfo = NEW StringInfo[fallbackCount];
+			// parseMod() ends the folder with '\\'; the archive paths under it use '/'.
+			AsciiString dir = TheGlobalData->m_modDir;
+			dir.removeLastChar();
+			if( path.startsWithNoCase( dir.str() ) )
+				return TRUE;
+		}
+		return TheGlobalData != nullptr && TheGlobalData->m_modBIG.isNotEmpty()
+			&& path.compareNoCase( TheGlobalData->m_modBIG ) == 0;
+	}
+}
 
-			if ( m_fallbackStringInfo != nullptr )
+StringLookUp *GameTextManager::makeLUT( StringInfo *info, Int count )
+{
+	StringLookUp *lut = NEW StringLookUp[count];
+	for( Int i = 0; i < count; ++i )
+	{
+		lut[i].info = &info[i];
+		lut[i].label = &info[i].label;
+	}
+	qsort( lut, count, sizeof(StringLookUp), compareLUT );
+	return lut;
+}
+
+void GameTextManager::buildModTextLayers( Int format, const AsciiString& textLanguage )
+{
+	std::vector<AsciiString> languages;
+	const AsciiString candidates[3] = { textLanguage, GetRegistryLanguage(), AsciiString("english") };
+	for( Int i = 0; i < 3; ++i )
+	{
+		Bool seen = candidates[i].isEmpty();
+		for( size_t j = 0; j < languages.size() && !seen; ++j )
+			seen = languages[j].compareNoCase( candidates[i] ) == 0;
+		if( !seen )
+			languages.push_back( candidates[i] );
+	}
+
+	const LanguageID originalLanguage = m_language;
+	std::vector< std::vector<GXCsfTable> > tablesByLanguage;
+	Int modTables = 0, gameTables = 0;
+	for( size_t l = 0; l < languages.size(); ++l )
+	{
+		AsciiString path;
+		path.format( g_csfFile, languages[l].str() );
+		tablesByLanguage.push_back( std::vector<GXCsfTable>() );
+		const Bool loose = TheLocalFileSystem != nullptr && TheLocalFileSystem->doesFileExist( path.str() );
+		const Int archives = 16;
+		for( Int k = -1; k < archives; ++k )
+		{
+			FileInstance instance;
+			Bool isMod;
+			if( k < 0 )
 			{
-				Int fallbackMaxLabelLen = m_maxLabelLen;
-				if ( parseCSF(csfFile.str(), m_fallbackStringInfo, fallbackCount, fallbackMaxLabelLen, 1) )
+				if( !loose )
+					continue;
+				instance = 0;
+				isMod = TRUE;
+			}
+			else
+			{
+				ArchiveFile *archive = TheArchiveFileSystem ? TheArchiveFileSystem->getArchiveFile( path, (FileInstance)k ) : nullptr;
+				if( archive == nullptr )
+					break;
+				instance = (FileInstance)( k + ( loose ? 1 : 0 ) );
+				isMod = gxIsModArchiveName( archive->getName() );
+			}
+			const AsciiString source = k < 0 ? AsciiString("a loose file") : TheArchiveFileSystem->getArchiveFile( path, (FileInstance)k )->getName();
+			Int count = 0;
+			if( !getCSFInfo( path.str(), count, m_language, instance ) || count <= 0 )
+				continue;
+			GXCsfTable table;
+			table.isMod = isMod;
+			table.strings.resize( count );
+			Int maxLabelLen = m_maxLabelLen;
+			if( !parseCSF( path.str(), &table.strings[0], count, maxLabelLen, instance ) )
+				continue;
+			m_maxLabelLen = max( m_maxLabelLen, maxLabelLen );
+			( isMod ? modTables : gameTables )++;
+			tablesByLanguage.back().push_back( table );
+			fprintf( stderr, "[GX-TEXT] %s table %s: %d labels from %s\n", isMod ? "mod" : "game",
+				path.str(), count, source.str() );
+		}
+	}
+
+	// GeneralsX @bugfix Android port 18/10/2026 Strings a mod keeps somewhere else.
+	//
+	// The retail engine looked first for one string file without a language in its path,
+	// "data\Generals.str", and a mod could ship its text there; this port looks for
+	// data/<language>/generals.str (the language packs) instead, so such a mod's labels were never
+	// read and showed MISSING (Shockwave: 'INI:FactionChinaSpecialWeaponsGeneral' in the skirmish
+	// lobby, with 0 mod tables in the log above). Every generals.csf and generals.str in a mod's
+	// archives that the loop above did not read joins the English tables as a mod table, and every
+	// string file a mod carries is named in the log, so the next MISSING says where to look.
+	size_t englishIndex = 0;
+	for( size_t l = 0; l < languages.size(); ++l )
+		if( languages[l].compareNoCase( "english" ) == 0 )
+			englishIndex = l;
+	if( TheArchiveFileSystem != nullptr )
+	{
+		const char *patterns[2] = { "*.csf", "*.str" };
+		for( Int p = 0; p < 2; ++p )
+		{
+			FilenameList files;
+			TheArchiveFileSystem->getFileListInDirectory( AsciiString(""), AsciiString(""), AsciiString(patterns[p]), files, TRUE );
+			for( FilenameList::const_iterator it = files.begin(); it != files.end(); ++it )
+			{
+				const AsciiString &name = *it;
+				if( name.startsWithNoCase( "maps\\" ) || name.startsWithNoCase( "maps/" ) )
+					continue;
+				const char *base = name.str();
+				for( const char *c = name.str(); *c; ++c )
+					if( *c == '/' || *c == '\\' )
+						base = c + 1;
+				const Bool isGeneralsTable = stricmp( base, p == 0 ? "generals.csf" : "generals.str" ) == 0;
+				Bool readAbove = FALSE;
+				if( p == 0 )
 				{
-					m_fallbackTextCount = fallbackCount;
-					m_maxLabelLen = max(m_maxLabelLen, fallbackMaxLabelLen);
-
-					m_fallbackStringLUT = NEW StringLookUp[m_fallbackTextCount];
-
-					if ( m_fallbackStringLUT != nullptr )
+					for( size_t l = 0; l < languages.size() && !readAbove; ++l )
 					{
-						StringLookUp *fallbackLut = m_fallbackStringLUT;
-						StringInfo *fallbackInfo = m_fallbackStringInfo;
-
-						for ( Int i = 0; i < m_fallbackTextCount; i++ )
+						AsciiString path;
+						path.format( g_csfFile, languages[l].str() );
+						const char *a = path.str(), *b = name.str();
+						while( *a && *b && ( tolower( (unsigned char)*a ) == tolower( (unsigned char)*b )
+							|| ( ( *a == '/' || *a == '\\' ) && ( *b == '/' || *b == '\\' ) ) ) )
 						{
-							fallbackLut->info = fallbackInfo;
-							fallbackLut->label = &fallbackInfo->label;
-							fallbackLut++;
-							fallbackInfo++;
+							++a;
+							++b;
 						}
-
-						qsort( m_fallbackStringLUT, m_fallbackTextCount, sizeof(StringLookUp), compareLUT );
-					}
-					else
-					{
-						delete [] m_fallbackStringInfo;
-						m_fallbackStringInfo = nullptr;
-						m_fallbackTextCount = 0;
+						readAbove = *a == '\0' && *b == '\0';
 					}
 				}
-				else
+				const Bool loose = TheLocalFileSystem != nullptr && TheLocalFileSystem->doesFileExist( name.str() );
+				for( Int k = 0; k < 16; ++k )
 				{
-					delete [] m_fallbackStringInfo;
-					m_fallbackStringInfo = nullptr;
+					ArchiveFile *archive = TheArchiveFileSystem->getArchiveFile( name, (FileInstance)k );
+					if( archive == nullptr )
+						break;
+					if( !gxIsModArchiveName( archive->getName() ) )
+						continue;
+					const Bool use = isGeneralsTable && !readAbove && ( p == 0 || ( k == 0 && !loose ) );
+					fprintf( stderr, "[GX-TEXT] mod string file %s in %s%s\n", name.str(), archive->getName().str(),
+						use ? "" : readAbove ? " (read above)" : isGeneralsTable ? " (shadowed, not read)" : " (not a name the game reads)" );
+					if( !use )
+						continue;
+					GXCsfTable table;
+					table.isMod = TRUE;
+					Int count = 0;
+					Bool ok = FALSE;
+					if( p == 0 )
+					{
+						const FileInstance instance = (FileInstance)( k + ( loose ? 1 : 0 ) );
+						Int maxLabelLen = m_maxLabelLen;
+						if( getCSFInfo( name.str(), count, m_language, instance ) && count > 0 )
+						{
+							table.strings.resize( count );
+							ok = parseCSF( name.str(), &table.strings[0], count, maxLabelLen, instance );
+							m_maxLabelLen = max( m_maxLabelLen, maxLabelLen );
+						}
+					}
+					else if( getStringCount( name.str(), count ) && count > 0 )
+					{
+						// parseStringFile fills m_stringInfo; lend it this table for the call.
+						table.strings.resize( count );
+						StringInfo *primary = m_stringInfo;
+						m_stringInfo = &table.strings[0];
+						ok = parseStringFile( name.str() );
+						m_stringInfo = primary;
+					}
+					if( !ok )
+						continue;
+					++modTables;
+					fprintf( stderr, "[GX-TEXT] mod table %s: %d labels from %s\n", name.str(), count, archive->getName().str() );
+					tablesByLanguage[englishIndex].insert( tablesByLanguage[englishIndex].begin(), table );
 				}
 			}
 		}
+	}
+	m_language = originalLanguage;
 
-		m_language = originalLanguage;
+	// Override: what a mod added or changed, pack language first.
+	// GeneralsX @bugfix Android port 12/11/2026 Issue #77: without a language pack too. A mod's
+	// data\Generals.str (found by the loop above) only reached the fallback, after the game's own
+	// generals.csf, which has the same labels -- so Continue's armies kept the stock USA/China/GLA
+	// names. In the retail engine that file, when present, was read instead of the .csf; here the
+	// labels a mod changes or adds win over the game's table, in or out of a pack.
+	std::map<std::string, const StringInfo*> overrides;
+	{
+		for( size_t l = 0; l < tablesByLanguage.size(); ++l )
+		{
+			const GXCsfTable *game = nullptr;
+			for( size_t t = 0; t < tablesByLanguage[l].size() && game == nullptr; ++t )
+				if( !tablesByLanguage[l][t].isMod )
+					game = &tablesByLanguage[l][t];
+			std::map<std::string, const UnicodeString*> gameText;
+			if( game != nullptr )
+				for( size_t i = 0; i < game->strings.size(); ++i )
+					gameText[ std::string( game->strings[i].label.str() ) ] = &game->strings[i].text;
+			for( size_t t = 0; t < tablesByLanguage[l].size(); ++t )
+			{
+				const GXCsfTable &table = tablesByLanguage[l][t];
+				if( !table.isMod )
+					continue;
+				for( size_t i = 0; i < table.strings.size(); ++i )
+				{
+					const std::string label( table.strings[i].label.str() );
+					if( label.empty() || overrides.count( label ) )
+						continue;
+					std::map<std::string, const UnicodeString*>::const_iterator g = gameText.find( label );
+					if( g == gameText.end() || g->second->compare( table.strings[i].text ) != 0 )
+						overrides[ label ] = &table.strings[i];
+				}
+			}
+		}
 	}
 
+	// Fallback: everything, first copy wins.
+	std::map<std::string, const StringInfo*> fallback;
+	for( size_t l = 0; l < tablesByLanguage.size(); ++l )
+		for( size_t t = 0; t < tablesByLanguage[l].size(); ++t )
+			for( size_t i = 0; i < tablesByLanguage[l][t].strings.size(); ++i )
+			{
+				const StringInfo &info = tablesByLanguage[l][t].strings[i];
+				if( !info.label.isEmpty() )
+					fallback.insert( std::make_pair( std::string( info.label.str() ), &info ) );
+			}
+
+	if( !overrides.empty() )
+	{
+		m_overrideTextCount = (Int)overrides.size();
+		m_overrideStringInfo = NEW StringInfo[m_overrideTextCount];
+		Int i = 0;
+		for( std::map<std::string, const StringInfo*>::const_iterator it = overrides.begin(); it != overrides.end(); ++it )
+			m_overrideStringInfo[i++] = *it->second;
+		m_overrideStringLUT = makeLUT( m_overrideStringInfo, m_overrideTextCount );
+	}
+	if( !fallback.empty() )
+	{
+		m_fallbackTextCount = (Int)fallback.size();
+		m_fallbackStringInfo = NEW StringInfo[m_fallbackTextCount];
+		Int i = 0;
+		for( std::map<std::string, const StringInfo*>::const_iterator it = fallback.begin(); it != fallback.end(); ++it )
+			m_fallbackStringInfo[i++] = *it->second;
+		m_fallbackStringLUT = makeLUT( m_fallbackStringInfo, m_fallbackTextCount );
+	}
+
+	fprintf( stderr, "[GX-TEXT] primary=%s labels=%d; string tables: %d from mods, %d from the game; "
+		"mod labels over the game: %d; fallback labels: %d\n",
+		format == STRING_FILE ? "language pack" : "game table", m_textCount, modTables, gameTables,
+		m_overrideTextCount, m_fallbackTextCount );
+	fflush( stderr );
 }
 
 //============================================================================
@@ -453,6 +837,13 @@ void GameTextManager::deinit()
 
 	delete [] m_fallbackStringLUT;
 	m_fallbackStringLUT = nullptr;
+
+	delete [] m_overrideStringInfo;
+	m_overrideStringInfo = nullptr;
+
+	delete [] m_overrideStringLUT;
+	m_overrideStringLUT = nullptr;
+	m_overrideTextCount = 0;
 
 	m_textCount = 0;
 	m_fallbackTextCount = 0;
@@ -493,6 +884,25 @@ void GameTextManager::reset()
 //============================================================================
 // GameTextManager::stripSpaces
 //============================================================================
+
+// GeneralsX @bugfix Android port 09/09/2026 Whitespace means ASCII whitespace, and nothing
+// above it.
+//
+// The four callers of this used iswspace() directly on a Char, which is signed: byte 0xA0
+// arrives as -96, and asking a wide-character classifier about a negative value is undefined
+// to begin with. On this platform it answers "yes" for 0xA0 and 0x85 -- and those are
+// CONTINUATION bytes of perfectly ordinary UTF-8 letters. "Р" is D0 A0 and "х" is D1 85, so
+// readToEndOfQuote turned their second byte into a space, the decoder then found a lead byte
+// with no continuation after it and fell back to Latin-1, and the Russian menu read
+// "ЗАГД УЗИТЬ" and "АВТОÐЫ" instead of "ЗАГРУЗИТЬ" and "АВТОРЫ".
+//
+// A byte at or above 0x80 is part of a multi-byte sequence and is never whitespace. Below
+// that this behaves exactly as before, so ASCII text is unaffected.
+static inline Bool isAsciiSpace( Char ch )
+{
+	const unsigned char b = (unsigned char)ch;
+	return (b < 0x80) && (isspace( b ) != 0);
+}
 
 void GameTextManager::stripSpaces ( WideChar *string )
 {
@@ -548,7 +958,7 @@ void GameTextManager::removeLeadingAndTrailing ( Char *buffer )
 
 	ptr = first = buffer;
 
-	while ( (ch = *first) != 0 && iswspace ( ch ))
+	while ( (ch = *first) != 0 && isAsciiSpace( ch ))
 	{
 			first++;
 	}
@@ -557,7 +967,7 @@ void GameTextManager::removeLeadingAndTrailing ( Char *buffer )
 
 	ptr -= 2;
 
-	while ( (ptr > buffer) && (ch = *ptr) != 0 && iswspace ( ch ) )
+	while ( (ptr > buffer) && (ch = *ptr) != 0 && isAsciiSpace( ch ) )
 	{
 		ptr--;
 	}
@@ -626,7 +1036,7 @@ void GameTextManager::readToEndOfQuote( File *file, Char *in, Char *out, Char *w
 			slash = FALSE;
 		}
 
-		if ( iswspace ( ch ))
+		if ( isAsciiSpace( ch ))
 		{
 			ch = ' ';
 		}
@@ -663,7 +1073,7 @@ void GameTextManager::readToEndOfQuote( File *file, Char *in, Char *out, Char *w
 		{
 
 			case 0:
-				if ( iswspace ( ch ) || ch == '=' )
+				if ( isAsciiSpace( ch ) || ch == '=' )
 				{
 					break;
 				}
@@ -742,6 +1152,48 @@ void GameTextManager::reverseWord ( Char *file, Char *lp )
 //============================================================================
 // GameTextManager::translateCopy
 //============================================================================
+
+// GeneralsX @feature Android port 09/09/2026 Decode one UTF-8 sequence.
+//
+// Returns the code point and, through extraBytes, how many bytes BEYOND the first it
+// consumed -- the caller advances by one on its own. A byte that does not begin a valid,
+// complete, correctly-continued sequence is returned as itself with extraBytes 0, which is
+// exactly the old "mask to 0x00FF" behaviour, so a legacy Latin-1 .str file is unchanged.
+//
+// Everything above the Basic Multilingual Plane is folded to U+FFFD: the engine stores text
+// as UTF-16 in a fixed-size WideChar buffer with no surrogate handling anywhere, so a
+// surrogate pair would be counted and measured wrong all the way through the text system.
+// No game string needs one.
+static UnsignedInt decodeUtf8( const unsigned char *in, Int &extraBytes )
+{
+	extraBytes = 0;
+
+	const unsigned char lead = in[0];
+	if( lead < 0x80 )
+		return lead;
+
+	Int needed;
+	UnsignedInt value;
+	if( (lead & 0xE0) == 0xC0 )      { needed = 1; value = lead & 0x1F; }
+	else if( (lead & 0xF0) == 0xE0 ) { needed = 2; value = lead & 0x0F; }
+	else if( (lead & 0xF8) == 0xF0 ) { needed = 3; value = lead & 0x07; }
+	else                             { return lead; }   // continuation byte or invalid lead
+
+	for( Int i = 1; i <= needed; i++ )
+	{
+		const unsigned char cont = in[i];
+		if( (cont & 0xC0) != 0x80 )
+			return lead;              // truncated or malformed: treat the lead as Latin-1
+		value = (value << 6) | (cont & 0x3F);
+	}
+
+	extraBytes = needed;
+
+	if( value > 0xFFFF )
+		return 0xFFFD;                // outside the BMP; see above
+
+	return value;
+}
 
 void GameTextManager::translateCopy( WideChar *outbuf, Char *inbuf )
 {
@@ -856,7 +1308,26 @@ void GameTextManager::translateCopy( WideChar *outbuf, Char *inbuf )
 		}
 		else if( *inbuf != '\\' )
 		{
-			*outbuf++ = *inbuf & 0x00FF;
+			// GeneralsX @feature Android port 09/09/2026 Decode UTF-8 here, instead of
+			// masking each byte to 0x00FF.
+			//
+			// That mask is what made .str files English-only. A byte became the code point
+			// with the same value, so a .str file could carry Latin-1 and nothing else --
+			// Cyrillic, Greek, anything outside the first 256 code points came out as
+			// mojibake, and every translation had to be shipped as a compiled binary .csf
+			// instead. Which is why community translations are .big archives that overwrite
+			// Data\English rather than proper language folders: the plain-text format the
+			// engine already reads could not hold their alphabet.
+			//
+			// Decoding UTF-8 makes that format usable by every language, and costs nothing
+			// for the files that already exist: a pure-ASCII .str decodes byte for byte to
+			// exactly what the mask produced. Only a malformed sequence falls back to the
+			// old behaviour, so a genuine Latin-1 file still reads as it always did rather
+			// than turning into replacement characters.
+			Int extraBytes = 0;
+			UnsignedInt codePoint = decodeUtf8( (const unsigned char *)inbuf, extraBytes );
+			*outbuf++ = (WideChar)codePoint;
+			inbuf += extraBytes;
 		}
 		else
 			slash = TRUE;
@@ -1383,7 +1854,17 @@ UnicodeString GameTextManager::fetch( const Char *label, Bool *exists )
 	key.info = nullptr;
 	key.label = &lb;
 
-	lookUp = (StringLookUp *) bsearch( &key, (void*) m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT );
+	// GeneralsX @feature Android port 18/10/2026 A mod's own text first (buildModTextLayers).
+	lookUp = nullptr;
+	if ( m_overrideStringLUT && m_overrideTextCount )
+	{
+		lookUp = (StringLookUp *) bsearch( &key, (void*) m_overrideStringLUT, m_overrideTextCount, sizeof(StringLookUp), compareLUT );
+	}
+
+	if ( lookUp == nullptr )
+	{
+		lookUp = (StringLookUp *) bsearch( &key, (void*) m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT );
+	}
 
 	if ( lookUp == nullptr && m_mapStringLUT && m_mapTextCount )
 	{
@@ -1394,6 +1875,25 @@ UnicodeString GameTextManager::fetch( const Char *label, Bool *exists )
 	if ( lookUp == nullptr && m_fallbackStringLUT && m_fallbackTextCount )
 	{
 		lookUp = (StringLookUp *) bsearch( &key, (void*) m_fallbackStringLUT, m_fallbackTextCount, sizeof(StringLookUp), compareLUT );
+	}
+
+	if( lookUp == nullptr )
+	{
+		for( size_t i = 0; i < ARRAY_SIZE(s_gxLabelAliases); ++i )
+		{
+			if( strcmp( s_gxLabelAliases[i].label, label ) == 0 )
+				return fetch( s_gxLabelAliases[i].existingLabel, exists );
+		}
+
+		for( size_t i = 0; i < ARRAY_SIZE(s_gxEnglishDefaults); ++i )
+		{
+			if( strcmp( s_gxEnglishDefaults[i].label, label ) == 0 )
+			{
+				if( exists )
+					*exists = TRUE;
+				return UnicodeString( s_gxEnglishDefaults[i].text );
+			}
+		}
 	}
 
 	if( lookUp == nullptr )

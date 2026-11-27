@@ -40,6 +40,14 @@
 #include "wwprofile.h"
 #include "wwmemlog.h"
 #include "dx8wrapper.h"
+#include "GXTrace.h"
+#if defined(__ANDROID__)
+// GeneralsX @perf Android port 09/05/2026 - draw-category / UI-timing hooks
+#include "d3d8gles.h"
+#include <chrono>
+#include <vector>
+#endif
+
 
 
 ////////////////////////////////////////////////////////////////////////////////////
@@ -48,6 +56,334 @@
 #define no_TEST_PLACEMENT 1	 // Shows alignment markers for text.
 
 #define TEXTURE_OFFSET 2
+
+////////////////////////////////////////////////////////////////////////////////////
+//
+//	Right-to-left text (Arabic, Persian, Hebrew)
+//
+// GeneralsX @feature Android port 27/09/2026 The layout below places glyphs strictly left to
+// right, one glyph per code point, which is only correct for scripts that neither join nor run
+// right to left. Arabic needs both, so RTL text is handled in two steps around the unchanged
+// layout:
+//   1. Prepare_RTL_Text (before layout): Arabic letters are replaced with their contextual
+//      presentation forms (isolated/final/initial/medial, lam-alef ligatures), and each word's
+//      characters are put in visual order. Latin/digit runs inside a word keep their order;
+//      brackets inside RTL runs are mirrored; a hotkey "&X" pair stays atomic.
+//   2. Mirror_RTL_Lines (after layout): word order within each laid-out line is reversed by
+//      mirroring the chunks' screen positions, so the first word ends up on the right. A run of
+//      consecutive Latin words (a unit name, "(&K)", a number) is moved as one block and keeps
+//      its internal order. Line breaking is therefore still done in logical order.
+////////////////////////////////////////////////////////////////////////////////////
+namespace
+{
+struct ArabicForms
+{
+	WCHAR	base;
+	WCHAR	isolated;
+	WCHAR	final_form;
+	WCHAR	initial;
+	WCHAR	medial;
+};
+
+// Presentation forms, U+FE70-FEFF (Arabic) and U+FB50-FDFF (Persian letters). A zero initial/medial
+// form means the letter only joins to the preceding one.
+static const ArabicForms kArabicForms[] = {
+	{ 0x0621, 0xFE80, 0,      0,      0      },
+	{ 0x0622, 0xFE81, 0xFE82, 0,      0      },
+	{ 0x0623, 0xFE83, 0xFE84, 0,      0      },
+	{ 0x0624, 0xFE85, 0xFE86, 0,      0      },
+	{ 0x0625, 0xFE87, 0xFE88, 0,      0      },
+	{ 0x0626, 0xFE89, 0xFE8A, 0xFE8B, 0xFE8C },
+	{ 0x0627, 0xFE8D, 0xFE8E, 0,      0      },
+	{ 0x0628, 0xFE8F, 0xFE90, 0xFE91, 0xFE92 },
+	{ 0x0629, 0xFE93, 0xFE94, 0,      0      },
+	{ 0x062A, 0xFE95, 0xFE96, 0xFE97, 0xFE98 },
+	{ 0x062B, 0xFE99, 0xFE9A, 0xFE9B, 0xFE9C },
+	{ 0x062C, 0xFE9D, 0xFE9E, 0xFE9F, 0xFEA0 },
+	{ 0x062D, 0xFEA1, 0xFEA2, 0xFEA3, 0xFEA4 },
+	{ 0x062E, 0xFEA5, 0xFEA6, 0xFEA7, 0xFEA8 },
+	{ 0x062F, 0xFEA9, 0xFEAA, 0,      0      },
+	{ 0x0630, 0xFEAB, 0xFEAC, 0,      0      },
+	{ 0x0631, 0xFEAD, 0xFEAE, 0,      0      },
+	{ 0x0632, 0xFEAF, 0xFEB0, 0,      0      },
+	{ 0x0633, 0xFEB1, 0xFEB2, 0xFEB3, 0xFEB4 },
+	{ 0x0634, 0xFEB5, 0xFEB6, 0xFEB7, 0xFEB8 },
+	{ 0x0635, 0xFEB9, 0xFEBA, 0xFEBB, 0xFEBC },
+	{ 0x0636, 0xFEBD, 0xFEBE, 0xFEBF, 0xFEC0 },
+	{ 0x0637, 0xFEC1, 0xFEC2, 0xFEC3, 0xFEC4 },
+	{ 0x0638, 0xFEC5, 0xFEC6, 0xFEC7, 0xFEC8 },
+	{ 0x0639, 0xFEC9, 0xFECA, 0xFECB, 0xFECC },
+	{ 0x063A, 0xFECD, 0xFECE, 0xFECF, 0xFED0 },
+	{ 0x0641, 0xFED1, 0xFED2, 0xFED3, 0xFED4 },
+	{ 0x0642, 0xFED5, 0xFED6, 0xFED7, 0xFED8 },
+	{ 0x0643, 0xFED9, 0xFEDA, 0xFEDB, 0xFEDC },
+	{ 0x0644, 0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0 },
+	{ 0x0645, 0xFEE1, 0xFEE2, 0xFEE3, 0xFEE4 },
+	{ 0x0646, 0xFEE5, 0xFEE6, 0xFEE7, 0xFEE8 },
+	{ 0x0647, 0xFEE9, 0xFEEA, 0xFEEB, 0xFEEC },
+	{ 0x0648, 0xFEED, 0xFEEE, 0,      0      },
+	{ 0x0649, 0xFEEF, 0xFEF0, 0,      0      },
+	{ 0x064A, 0xFEF1, 0xFEF2, 0xFEF3, 0xFEF4 },
+	{ 0x067E, 0xFB56, 0xFB57, 0xFB58, 0xFB59 },
+	{ 0x0686, 0xFB7A, 0xFB7B, 0xFB7C, 0xFB7D },
+	{ 0x0698, 0xFB8A, 0xFB8B, 0,      0      },
+	{ 0x06A9, 0xFB8E, 0xFB8F, 0xFB90, 0xFB91 },
+	{ 0x06AF, 0xFB92, 0xFB93, 0xFB94, 0xFB95 },
+	{ 0x06CC, 0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF },
+};
+
+static const ArabicForms *Find_Arabic_Forms( WCHAR ch )
+{
+	for ( const ArabicForms &forms : kArabicForms ) {
+		if ( forms.base == ch ) {
+			return &forms;
+		}
+	}
+	return nullptr;
+}
+
+// The base letter a presentation form was made from, or 0. Used when no face has the form.
+static WCHAR Arabic_Presentation_Base( WCHAR ch )
+{
+	for ( const ArabicForms &forms : kArabicForms ) {
+		if ( ch == forms.isolated || ch == forms.final_form
+			|| ( forms.initial != 0 && ( ch == forms.initial || ch == forms.medial ) ) ) {
+			return forms.base;
+		}
+	}
+	return 0;
+}
+
+enum JoiningType { JOIN_NONE, JOIN_RIGHT, JOIN_DUAL, JOIN_CAUSING, JOIN_TRANSPARENT };
+
+static JoiningType Get_Joining_Type( WCHAR ch )
+{
+	if ( ( ch >= 0x064B && ch <= 0x065F ) || ch == 0x0670 || ( ch >= 0x06D6 && ch <= 0x06ED ) ) {
+		return JOIN_TRANSPARENT;
+	}
+	if ( ch == 0x0640 || ch == 0x200D ) {
+		return JOIN_CAUSING;
+	}
+	const ArabicForms *forms = Find_Arabic_Forms( ch );
+	if ( forms == nullptr || forms->final_form == 0 ) {
+		return JOIN_NONE;
+	}
+	return forms->initial != 0 ? JOIN_DUAL : JOIN_RIGHT;
+}
+
+static bool Is_Strong_RTL( WCHAR ch )
+{
+	if ( ( ch >= 0x0660 && ch <= 0x066C ) || ( ch >= 0x06F0 && ch <= 0x06F9 ) ) {
+		return false;	// Arabic-Indic digits and the percent/decimal/thousands signs keep number order
+	}
+	return ( ch >= 0x0590 && ch <= 0x08FF ) || ( ch >= 0xFB1D && ch <= 0xFDFF ) || ( ch >= 0xFE70 && ch <= 0xFEFF );
+}
+
+static bool Is_Strong_LTR( WCHAR ch )
+{
+	if ( ( ch >= L'A' && ch <= L'Z' ) || ( ch >= L'a' && ch <= L'z' ) || ( ch >= L'0' && ch <= L'9' ) ) {
+		return true;
+	}
+	if ( ( ch >= 0x0660 && ch <= 0x0669 ) || ( ch >= 0x06F0 && ch <= 0x06F9 ) ) {
+		return true;
+	}
+	if ( ch < 0x00C0 || ch == 0x00D7 || ch == 0x00F7 || ( ch >= 0x2000 && ch <= 0x2BFF ) || ( ch >= 0x3000 && ch <= 0x303F ) ) {
+		return false;
+	}
+	return !Is_Strong_RTL( ch );
+}
+
+static WCHAR Mirror_Bracket( WCHAR ch )
+{
+	switch ( ch ) {
+		case L'(': return L')';
+		case L')': return L'(';
+		case L'[': return L']';
+		case L']': return L'[';
+		case L'{': return L'}';
+		case L'}': return L'{';
+		case L'<': return L'>';
+		case L'>': return L'<';
+		case 0x00AB: return 0x00BB;
+		case 0x00BB: return 0x00AB;
+		default: return ch;
+	}
+}
+
+// Contextual shaping, in logical order. ZWJ/ZWNJ only steer the joining and are dropped.
+static void Shape_Arabic( const WCHAR *text, std::vector<WCHAR> &out )
+{
+	const size_t len = wcslen( text );
+	out.clear();
+	out.reserve( len + 1 );
+
+	auto neighbour_type = [&]( size_t i, int step ) -> JoiningType {
+		for ( long j = (long)i + step; j >= 0 && j < (long)len; j += step ) {
+			JoiningType type = Get_Joining_Type( text[j] );
+			if ( type != JOIN_TRANSPARENT ) {
+				return type;
+			}
+		}
+		return JOIN_NONE;
+	};
+
+	for ( size_t i = 0; i < len; i++ ) {
+		const WCHAR ch = text[i];
+		if ( ch == 0x200C || ch == 0x200D ) {
+			continue;
+		}
+		const JoiningType type = Get_Joining_Type( ch );
+		// Harakat (fatha, shadda, tanween, ...) are dropped: the layout gives every code point its
+		// own cell and advance, so a mark would open a gap in the middle of the word instead of
+		// sitting on its letter. Arabic reads correctly without them.
+		if ( type == JOIN_TRANSPARENT ) {
+			continue;
+		}
+		if ( type != JOIN_RIGHT && type != JOIN_DUAL ) {
+			out.push_back( ch );
+			continue;
+		}
+
+		const JoiningType prev = neighbour_type( i, -1 );
+		const bool joins_prev = ( prev == JOIN_DUAL || prev == JOIN_CAUSING );
+
+		// Lam followed by an alef becomes a single ligature that only joins to the right.
+		if ( ch == 0x0644 && i + 1 < len ) {
+			WCHAR ligature = 0;
+			switch ( text[i + 1] ) {
+				case 0x0622: ligature = 0xFEF5; break;
+				case 0x0623: ligature = 0xFEF7; break;
+				case 0x0625: ligature = 0xFEF9; break;
+				case 0x0627: ligature = 0xFEFB; break;
+				default: break;
+			}
+			if ( ligature != 0 ) {
+				out.push_back( joins_prev ? (WCHAR)( ligature + 1 ) : ligature );
+				i++;
+				continue;
+			}
+		}
+
+		const JoiningType next = neighbour_type( i, +1 );
+		const bool joins_next = ( type == JOIN_DUAL )
+			&& ( next == JOIN_DUAL || next == JOIN_RIGHT || next == JOIN_CAUSING );
+
+		const ArabicForms *forms = Find_Arabic_Forms( ch );
+		WCHAR shaped = forms->isolated;
+		if ( joins_prev && joins_next ) {
+			shaped = forms->medial;
+		} else if ( joins_prev ) {
+			shaped = forms->final_form;
+		} else if ( joins_next ) {
+			shaped = forms->initial;
+		}
+		out.push_back( shaped );
+	}
+	out.push_back( 0 );
+}
+
+// Puts one word (no spaces or newlines) into visual order, see the block comment above.
+static void Reorder_RTL_Word( WCHAR *word, size_t len )
+{
+	struct Unit { size_t start; size_t count; int dir; };	// dir: 0 neutral, 1 LTR, 2 RTL
+	std::vector<Unit> units;
+	bool any_rtl = false;
+	for ( size_t i = 0; i < len; ) {
+		Unit unit = { i, 1, 0 };
+		if ( word[i] == L'&' && i + 1 < len ) {
+			unit.count = 2;
+		}
+		const WCHAR key = word[i + unit.count - 1];
+		unit.dir = Is_Strong_RTL( key ) ? 2 : ( Is_Strong_LTR( key ) ? 1 : 0 );
+		any_rtl = any_rtl || unit.dir == 2;
+		units.push_back( unit );
+		i += unit.count;
+	}
+	if ( !any_rtl ) {
+		return;
+	}
+
+	// A neutral takes the LTR direction only between two LTR units, otherwise the paragraph's.
+	for ( size_t u = 0; u < units.size(); u++ ) {
+		if ( units[u].dir != 0 ) {
+			continue;
+		}
+		int before = 0;
+		int after = 0;
+		for ( size_t k = u; k-- > 0; ) {
+			if ( units[k].dir != 0 ) { before = units[k].dir; break; }
+		}
+		for ( size_t k = u + 1; k < units.size(); k++ ) {
+			if ( units[k].dir != 0 ) { after = units[k].dir; break; }
+		}
+		units[u].dir = ( before == 1 && after == 1 ) ? 3 : 2;	// 3: resolved LTR
+	}
+
+	std::vector<WCHAR> visual;
+	visual.reserve( len );
+	size_t run_end = units.size();
+	while ( run_end > 0 ) {
+		const bool rtl = units[run_end - 1].dir == 2;
+		size_t run_start = run_end - 1;
+		while ( run_start > 0 && ( units[run_start - 1].dir == 2 ) == rtl ) {
+			run_start--;
+		}
+		if ( rtl ) {
+			for ( size_t u = run_end; u-- > run_start; ) {
+				for ( size_t c = 0; c < units[u].count; c++ ) {
+					visual.push_back( units[u].count == 1 ? Mirror_Bracket( word[units[u].start] ) : word[units[u].start + c] );
+				}
+			}
+		} else {
+			for ( size_t u = run_start; u < run_end; u++ ) {
+				for ( size_t c = 0; c < units[u].count; c++ ) {
+					visual.push_back( word[units[u].start + c] );
+				}
+			}
+		}
+		run_end = run_start;
+	}
+	for ( size_t i = 0; i < len; i++ ) {
+		word[i] = visual[i];
+	}
+}
+
+static bool Contains_RTL( const WCHAR *text )
+{
+	for ( ; *text != 0; text++ ) {
+		if ( Is_Strong_RTL( *text ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Returns the text to lay out: `text` itself when it has no RTL characters, otherwise the
+// shaped, word-reordered copy in `buffer`.
+static const WCHAR *Prepare_RTL_Text( const WCHAR *text, std::vector<WCHAR> &buffer, bool *is_rtl )
+{
+	*is_rtl = ( text != nullptr ) && Contains_RTL( text );
+	if ( !*is_rtl ) {
+		return text;
+	}
+	Shape_Arabic( text, buffer );
+	WCHAR *chars = buffer.data();
+	size_t word_start = 0;
+	for ( size_t i = 0; ; i++ ) {
+		const WCHAR ch = chars[i];
+		if ( ch == 0 || ch == L' ' || ch == L'\n' ) {
+			if ( i > word_start ) {
+				Reorder_RTL_Word( chars + word_start, i - word_start );
+			}
+			word_start = i + 1;
+			if ( ch == 0 ) {
+				break;
+			}
+		}
+	}
+	return chars;
+}
+}
 ////////////////////////////////////////////////////////////////////////////////////
 //
 //	Render2DSentenceClass
@@ -59,6 +395,10 @@ Render2DSentenceClass::Render2DSentenceClass () :
 	Cursor (0.0F,0.0F),
 	TextureOffset (0, 0),
 	TextureStartX (0),
+	LastCharOverhang (0),
+	PendingLeadPad (0),
+	ChunkHasRTL (false),
+	ChunkHasLTR (false),
 	CurSurface (nullptr),
 	CurrTextureSize (0),
 	MonoSpaced (false),
@@ -67,6 +407,7 @@ Render2DSentenceClass::Render2DSentenceClass () :
 	BaseLocation (0, 0),
 	LockedPtr (nullptr),
 	LockedStride (0),
+	LockedBytesPerPixel (2),
 	TextureSizeHint (0),
 	WrapWidth (0),
 	Centered (false),
@@ -79,6 +420,94 @@ Render2DSentenceClass::Render2DSentenceClass () :
 
 
 ////////////////////////////////////////////////////////////////////////////////////
+// GeneralsX @perf Android port 09/05/2026 The glyph-atlas recycle pool used to
+// be a per-instance member, and Build_Textures() destroyed whatever it did not
+// immediately reclaim. That only ever helped one case: a single long-lived
+// sentence object rebuilding text that needs exactly as many atlas pages as
+// before. It cannot help the case that actually dominates in gameplay --
+// SHORT-LIVED sentence objects (damage numbers, tooltips, unit labels, build
+// progress) constantly being constructed and destroyed. Each one allocated its
+// own atlas texture and destroyed it moments later, and a texture freed by one
+// object was invisible to every other. A real device log for an ordinary
+// gameplay session still showed 187 of 191 total texture creations coming from
+// Build_Textures (162 of them 64x64, 29 of them 128x128), with 364 deletions --
+// which lines up with the frame-time dips to 3-6 fps that do NOT correlate with
+// draw-call count.
+//
+// So the pool is shared across all Render2DSentenceClass instances, and
+// survives Build_Textures() instead of being drained at the end of it. Sizing:
+// entries are A4R4G4B4, so 64x64 is 8 KB and 128x128 is 32 KB -- a 32-entry cap
+// is a few hundred KB worst case, far cheaper than the churn it replaces.
+//
+// The pool is heap-allocated and deliberately never destroyed. This codebase
+// has been bitten before by global destructors running at exit (see AGENTS.md's
+// "Exit semantics" note -- Windows ExitProcess skips them, POSIX does not, and
+// pool allocators crash in that window). Letting process teardown reclaim it is
+// the safe choice; Flush_Recycled_Textures() below is the explicit release path
+// for device-reset/shutdown.
+static const int GENERALSX_MAX_RECYCLED_GLYPH_TEXTURES = 32;
+
+static DynamicVectorClass<TextureClass *> &GeneralsX_Get_Glyph_Texture_Pool ()
+{
+	static DynamicVectorClass<TextureClass *> *pool = new DynamicVectorClass<TextureClass *>;
+	return *pool;
+}
+
+// GeneralsX @perf Android port 09/05/2026 Glyph-pool instrumentation. The pool
+// above was added to stop the ~200-textures-in-a-few-seconds churn traced here
+// by the [texchurn] diagnostic, and it did NOT: a later device log still showed
+// created=784 deleted=630 live=154. Two rounds of code-reading produced
+// plausible-sounding explanations that all turned out to be wrong (Get_Width()
+// returning 0 -- disproven, TextureBaseClass's ctor sets it; the pool being
+// flushed by _Invalidate_Textures -- disproven, that only runs on device
+// reset). So stop guessing and measure the pool's OUTPUT: hits, misses, what
+// size the miss wanted, and what was actually sitting in the pool when it
+// missed. See docs/WORKDIR/lessons/LESSON-d3d-vs-gl-rasterization-conventions.md
+// for why this project debugs outputs and not inferred inputs.
+// MEASURED RESULT (real device, full session through menus and a skirmish):
+//   hit=20428 miss=351 salvaged=20432 salvage_full=237 salvage_dup=0 pool=4
+// i.e. the pool works -- 98.3% of atlas pages are recycled, and every miss the
+// dump caught wanted a 64x64 page while the pool held only 128x128/256x256
+// ones, which is an ordinary size mismatch and not a broken lookup. So the
+// earlier "created=784 deleted=630" reading was NOT this pool failing; that
+// counter is g_texturesCreated in the GLES backend, which counts every GL
+// texture object in the process, glyph atlases included but far from alone.
+// Keep the counters: they are ~free and turn "is the pool working?" back into
+// one grep instead of another round of hypotheses.
+static long g_glyphPoolHits			= 0;
+static long g_glyphPoolMisses			= 0;
+static long g_glyphPoolSalvaged		= 0;
+static long g_glyphPoolSalvageFull	= 0;
+static long g_glyphPoolSalvageDup	= 0;
+
+void GeneralsX_Report_Glyph_Pool (const char *why)
+{
+	DynamicVectorClass<TextureClass *> &pool = GeneralsX_Get_Glyph_Texture_Pool ();
+	char sizes[192];
+	int used = 0;
+	sizes[0] = 0;
+	for (int i = 0; i < pool.Count () && used < (int)sizeof (sizes) - 16; i ++) {
+		used += snprintf (sizes + used, sizeof (sizes) - used, "%s%dx%d/%d",
+			(i ? "," : ""), pool[i]->Get_Width (), pool[i]->Get_Height (),
+			(int)pool[i]->Get_Texture_Format ());
+	}
+	fprintf (stderr, "[glyphpool] %s hit=%ld miss=%ld salvaged=%ld salvage_full=%ld "
+		"salvage_dup=%ld pool=%d [%s]\n",
+		why, g_glyphPoolHits, g_glyphPoolMisses, g_glyphPoolSalvaged,
+		g_glyphPoolSalvageFull, g_glyphPoolSalvageDup, pool.Count (), sizes);
+}
+
+void Render2DSentenceClass::Flush_Recycled_Textures ()
+{
+	DynamicVectorClass<TextureClass *> &pool = GeneralsX_Get_Glyph_Texture_Pool ();
+	while (pool.Count () > 0) {
+		TextureClass *leftover = pool[0];
+		pool.Delete (0);
+		REF_PTR_RELEASE (leftover);
+	}
+}
+
+
 //
 //	~Render2DSentenceClass
 //
@@ -87,6 +516,11 @@ Render2DSentenceClass::~Render2DSentenceClass ()
 {
 	REF_PTR_RELEASE (Font);
 	Reset ();
+
+	// GeneralsX @perf Android port 09/05/2026 Reset() salvaged this object's
+	// textures into the SHARED pool above, which outlives this object on
+	// purpose -- other sentence objects reuse them. Nothing to release here.
+	// (This used to drain a per-instance pool; see the pool's comment.)
 }
 
 
@@ -139,9 +573,42 @@ Render2DSentenceClass::Reset ()
 	REF_PTR_RELEASE (CurSurface);
 
 	//
-	//	Free each renderer
+	//	Free each renderer, salvaging its texture into RecycledTextures
+	//	first (see the member's comment in render2dsentence.h) so
+	//	Build_Textures() can reuse it instead of always allocating a fresh
+	//	GL texture object for the content that's about to replace this.
 	//
 	while (Renderers.Count () > 0) {
+		TextureClass *salvaged = Renderers[0].Renderer->Peek_Texture ();
+		if (salvaged != nullptr) {
+			// GeneralsX @perf Android port 09/05/2026 Salvage into the SHARED
+			// pool (see its comment above) so any sentence object can reclaim
+			// it, not just this one -- short-lived label objects are the main
+			// churn source and never reuse their own textures. Past the cap,
+			// release instead of growing without bound.
+			DynamicVectorClass<TextureClass *> &pool = GeneralsX_Get_Glyph_Texture_Pool ();
+			// Several renderers of one sentence share a single atlas page, so
+			// the same TextureClass comes back around this loop more than
+			// once. Adding it twice would let Build_Textures hand the SAME
+			// page to two different pending surfaces in one pass, and the
+			// second _Copy_DX8_Rects would overwrite the first one's glyphs.
+			bool already_pooled = false;
+			for (int pool_index = 0; pool_index < pool.Count (); pool_index ++) {
+				if (pool[pool_index] == salvaged) {
+					already_pooled = true;
+					break;
+				}
+			}
+			if (already_pooled) {
+				g_glyphPoolSalvageDup ++;
+			} else if (pool.Count () < GENERALSX_MAX_RECYCLED_GLYPH_TEXTURES) {
+				salvaged->Add_Ref ();
+				pool.Add (salvaged);
+				g_glyphPoolSalvaged ++;
+			} else {
+				g_glyphPoolSalvageFull ++;
+			}
+		}
 		delete Renderers[0].Renderer;
 		Renderers.Delete(0);
 	}
@@ -203,13 +670,17 @@ Render2DSentenceClass::Render ()
 	//
 	//	Build any textures that are pending
 	//
+	GX_TRACE("Render2DSentenceClass::Render: about to Build_Textures pending=%d\n", PendingSurfaces.Count());
 	Build_Textures ();
+	GX_TRACE("Render2DSentenceClass::Render: Build_Textures returned, renderers=%d\n", Renderers.Count());
 
 	//
 	//	Ask each renderer to draw its contents
 	//
 	for (int i = 0; i < Renderers.Count (); i ++) {
+		GX_TRACE("Render2DSentenceClass::Render: about to Renderers[%d]->Render()\n", i);
 		Renderers[i].Renderer->Render ();
+		GX_TRACE("Render2DSentenceClass::Render: Renderers[%d]->Render() returned\n", i);
 	}
 }
 
@@ -250,7 +721,20 @@ Render2DSentenceClass::Set_Location (const Vector2 &loc)
 Vector2
 Render2DSentenceClass::Get_Text_Extents (const WCHAR *text)
 {
+	// TheSuperHackers @bugfix Guard against a null Font: this can legitimately
+	// happen when font resolution/loading failed upstream (e.g. an unavailable
+	// localized font), and this method is reachable directly (e.g. for layout
+	// measurement) without going through Build_Sentence()'s null check first.
+	if (Font == nullptr || text == nullptr)
+		return Vector2 (0, 0);
+
 	Vector2 extent (0, Font->Get_Char_Height());
+
+	// GeneralsX @feature Android port 27/09/2026 Measure the shaped text: lam-alef ligatures and
+	// contextual forms have different advances from the logical letters.
+	std::vector<WCHAR> rtl_buffer;
+	bool is_rtl = false;
+	text = Prepare_RTL_Text(text, rtl_buffer, &is_rtl);
 
 	while (*text) {
 		WCHAR ch = *text++;
@@ -272,6 +756,13 @@ Render2DSentenceClass::Get_Text_Extents (const WCHAR *text)
 Vector2
 Render2DSentenceClass::Get_Formatted_Text_Extents (const WCHAR *text)
 {
+	// TheSuperHackers @bugfix Guard against a null Font (see Get_Text_Extents).
+	if (Font == nullptr || text == nullptr)
+		return Vector2 (0, 0);
+
+	std::vector<WCHAR> rtl_buffer;
+	bool is_rtl = false;
+	text = Prepare_RTL_Text(text, rtl_buffer, &is_rtl);
 	return Build_Sentence_Not_Centered(text, nullptr, nullptr, true);
 }
 
@@ -325,6 +816,18 @@ Render2DSentenceClass::Release_Pending_Surfaces ()
 void
 Render2DSentenceClass::Build_Textures ()
 {
+#if defined(__ANDROID__)
+	struct GxUiTimer {
+		std::chrono::steady_clock::time_point t0;
+		int bucket;
+		GxUiTimer(int b) : t0(std::chrono::steady_clock::now()), bucket(b) {}
+		~GxUiTimer() {
+			d3d8gles_AddUiTiming(bucket,
+				std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count());
+		}
+	} gxUiTimer(D3D8GLES_UITIME_TEXT_TEXTURE);
+#endif
+
 	WWMEMLOG(MEM_TEXTURE);
 
 	//
@@ -341,6 +844,7 @@ Render2DSentenceClass::Build_Textures ()
 	REF_PTR_RELEASE (CurSurface);
 	TextureOffset.Set (0, 0);
 	TextureStartX = 0;
+	LastCharOverhang = 0;
 
 	//
 	//	Convert all pending surfaces to textures
@@ -356,9 +860,52 @@ Render2DSentenceClass::Build_Textures ()
 		curr_surface->Get_Description (desc);
 
 		//
-		//	Create the new texture
+		//	Reuse a texture Reset() salvaged into RecycledTextures (see that
+		//	function and the member's comment in render2dsentence.h) when
+		//	one matches what we need, instead of always allocating a fresh
+		//	GL texture object. This function runs every time on-screen text
+		//	is rebuilt (any 2D sentence/label content change) -- on a real
+		//	device that showed up as ~200 GL texture create+destroy cycles
+		//	within a few seconds during ordinary gameplay, all unnamed
+		//	64x64-ish A4R4G4B4 textures (see the [texchurn] diagnostic that
+		//	traced them here). Renderers[0]->Peek_Texture() itself is
+		//	useless here -- by this point Reset() has already deleted every
+		//	old renderer and PendingSurfaces' renderers are freshly
+		//	constructed with no texture of their own yet.
 		//
-		TextureClass *new_texture = W3DNEW TextureClass (desc.Width, desc.Width, WW3D_FORMAT_A4R4G4B4, MIP_LEVELS_1);
+		TextureClass *new_texture = nullptr;
+		DynamicVectorClass<TextureClass *> &pool = GeneralsX_Get_Glyph_Texture_Pool ();
+		for (int pool_index = 0; pool_index < pool.Count (); pool_index ++) {
+			TextureClass *candidate = pool[pool_index];
+			// Atlas pages are always square (allocated below as Width x Width),
+			// so both dimensions are checked against desc.Width by design.
+			if (candidate->Get_Width () == (int)desc.Width &&
+				candidate->Get_Height () == (int)desc.Width &&
+				candidate->Get_Texture_Format () == WW3D_FORMAT_A4R4G4B4) {
+				new_texture = candidate;
+				pool.Delete (pool_index);
+				g_glyphPoolHits ++;
+				GX_TRACE("Build_Textures: reusing recycled TextureClass=%p width=%u\n",
+					(void*)new_texture, desc.Width);
+				break;
+			}
+		}
+		if (new_texture == nullptr) {
+			g_glyphPoolMisses ++;
+			// Print the pool's contents at the moment of the miss -- the whole
+			// point of this diagnostic is to see WHY nothing matched, not just
+			// that nothing did. Throttled so it does not become the bottleneck
+			// it is measuring.
+			if ((g_glyphPoolMisses % 25) == 1) {
+				char miss_why[64];
+				snprintf (miss_why, sizeof (miss_why), "miss want=%ux%u/%d",
+					desc.Width, desc.Width, (int)WW3D_FORMAT_A4R4G4B4);
+				GeneralsX_Report_Glyph_Pool (miss_why);
+			}
+			GX_TRACE("Build_Textures: about to create TextureClass width=%u\n", desc.Width);
+			new_texture = W3DNEW TextureClass (desc.Width, desc.Width, WW3D_FORMAT_A4R4G4B4, MIP_LEVELS_1);
+			GX_TRACE("Build_Textures: TextureClass created=%p\n", (void*)new_texture);
+		}
 		SurfaceClass *texture_surface = new_texture->Get_Surface_Level ();
 
 		new_texture->Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
@@ -370,7 +917,10 @@ Render2DSentenceClass::Build_Textures ()
 		//
 		//	Copy the contents of the texture from the surface
 		//
+		GX_TRACE("Build_Textures: about to _Copy_DX8_Rects src=%p dst=%p\n",
+			(void*)curr_surface->Peek_D3D_Surface(), (void*)texture_surface->Peek_D3D_Surface());
 		DX8Wrapper::_Copy_DX8_Rects (curr_surface->Peek_D3D_Surface (), nullptr, 0, texture_surface->Peek_D3D_Surface (), nullptr);
+		GX_TRACE("Build_Textures: _Copy_DX8_Rects returned\n");
 		REF_PTR_RELEASE (texture_surface);
 
 		//
@@ -394,6 +944,13 @@ Render2DSentenceClass::Build_Textures ()
 	if (PendingSurfaces.Count()>0) {
 		PendingSurfaces.Delete_All ();
 	}
+
+	// GeneralsX @perf Android port 09/05/2026 Unclaimed entries deliberately
+	// STAY in the shared pool now (bounded by GENERALSX_MAX_RECYCLED_GLYPH_TEXTURES
+	// at insertion time). Destroying them here, as this used to, is what kept
+	// the churn alive: pages freed by one sentence object were thrown away
+	// before any other object could claim them. Flush_Recycled_Textures() is
+	// the explicit release path.
 }
 
 
@@ -564,7 +1121,7 @@ Render2DSentenceClass::Draw_Sentence (uint32 color)
 //
 ////////////////////////////////////////////////////////////////////////////////////
 void
-Render2DSentenceClass::Record_Sentence_Chunk ()
+Render2DSentenceClass::Record_Sentence_Chunk (bool joins_next)
 {
 	//
 	//	Do we have anything to store?
@@ -580,19 +1137,179 @@ Render2DSentenceClass::Record_Sentence_Chunk ()
 		SentenceDataStruct sentence_data;
 		sentence_data.Surface = CurSurface;
 		sentence_data.Surface->Add_Ref ();
+		// GeneralsX @bugfix Android port 30/07/2026 Blit_Char writes a cell of
+		// Get_Char_Width() columns, but we only stepped TextureOffset.I by the
+		// advance, so the last glyph of this chunk spills LastCharOverhang
+		// pixels past TextureOffset.I. Inside a chunk that overlap is harmless
+		// (the next glyph is blitted over it, which is what PixelOverlap is
+		// for), but at the chunk edge it falls outside the rect below and the
+		// glyph loses its tail -- while Cursor.X still advanced by the full
+		// advance, which reads on screen as a gap in the middle of a word.
+		// Widen both rects by the overhang so the tail is drawn; Cursor.X is
+		// deliberately still advanced by `width` only, so the next chunk
+		// overlaps this one by exactly the overhang.
+		int overhang = LastCharOverhang;
+
 		sentence_data.ScreenRect.Left		= Cursor.X;
-		sentence_data.ScreenRect.Right	= Cursor.X + width;
+		sentence_data.ScreenRect.Right	= Cursor.X + width + overhang;
 		sentence_data.ScreenRect.Top		= Cursor.Y;
 		sentence_data.ScreenRect.Bottom	= Cursor.Y + char_height;
 		sentence_data.UVRect.Left			= TextureStartX;
 		sentence_data.UVRect.Top			= TextureOffset.J;
-		sentence_data.UVRect.Right			= TextureOffset.I;
+		sentence_data.UVRect.Right			= TextureOffset.I + overhang;
 		sentence_data.UVRect.Bottom		= TextureOffset.J + char_height;
+		sentence_data.LeadPad			= min (PendingLeadPad, (float)width);
+		sentence_data.JoinsNext			= joins_next;
+		sentence_data.HasRTL				= ChunkHasRTL;
+		sentence_data.HasLTR				= ChunkHasLTR;
 
 		//
 		//	Add this information to our list
 		//
 		SentenceData.Add (sentence_data);
+	}
+	PendingLeadPad = 0;
+	ChunkHasRTL = false;
+	ChunkHasLTR = false;
+}
+
+
+////////////////////////////////////////////////////////////////////////////////////
+//
+//	Note_Chunk_Char
+//
+////////////////////////////////////////////////////////////////////////////////////
+void
+Render2DSentenceClass::Note_Chunk_Char (WCHAR ch)
+{
+	ChunkHasRTL = ChunkHasRTL || Is_Strong_RTL (ch);
+	ChunkHasLTR = ChunkHasLTR || Is_Strong_LTR (ch);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////////
+//
+//	Is_RTL_Text
+//
+// GeneralsX @feature Android port 27/09/2026 Same test Build_Sentence uses to decide whether a
+// sentence is shaped and mirrored, so a caller's alignment always agrees with the layout.
+////////////////////////////////////////////////////////////////////////////////////
+bool
+Render2DSentenceClass::Is_RTL_Text (const WCHAR *text)
+{
+	return text != nullptr && Contains_RTL (text);
+}
+
+////////////////////////////////////////////////////////////////////////////////////
+//
+//	Mirror_RTL_Lines
+//
+// GeneralsX @feature Android port 27/09/2026 Reverses the word order of every laid-out line of
+// an RTL sentence (see the block comment at the top of the file). Each line is mirrored inside
+// [0, widest line], which keeps centred lines centred, right-aligns wrapped paragraphs, and leaves
+// the sentence's extents unchanged. Chunks of one word split at the texture edge move together;
+// consecutive LTR words move as one block so they keep their order. A blitted leading space is
+// cut off its chunk first, otherwise it would end up between the wrong two words.
+////////////////////////////////////////////////////////////////////////////////////
+void
+Render2DSentenceClass::Mirror_RTL_Lines (int *hkX, int *hkY)
+{
+	const int count = SentenceData.Count ();
+	if (count == 0) {
+		return;
+	}
+
+	std::vector<RectClass> original (count);
+	float span = 0;
+	for (int index = 0; index < count; index ++) {
+		SentenceDataStruct &data = SentenceData[index];
+		original[index] = data.ScreenRect;
+		if (data.LeadPad > 0) {
+			data.ScreenRect.Left	+= data.LeadPad;
+			data.UVRect.Left		+= data.LeadPad;
+		}
+		span = max (span, data.ScreenRect.Right);
+	}
+
+	std::vector<float> delta (count, 0.0F);
+	int line_start = 0;
+	while (line_start < count) {
+		int line_end = line_start + 1;
+		while (line_end < count && SentenceData[line_end].ScreenRect.Top == SentenceData[line_start].ScreenRect.Top) {
+			line_end ++;
+		}
+
+		//	Words: chunks joined across a texture edge. dir: 1 LTR, 2 RTL, 0 neutral.
+		struct Word { int first; int last; int dir; };
+		std::vector<Word> words;
+		for (int index = line_start; index < line_end; index ++) {
+			Word word = { index, index, 0 };
+			while (SentenceData[word.last].JoinsNext && word.last + 1 < line_end) {
+				word.last ++;
+			}
+			bool has_rtl = false;
+			bool has_ltr = false;
+			for (int k = word.first; k <= word.last; k ++) {
+				has_rtl = has_rtl || SentenceData[k].HasRTL;
+				has_ltr = has_ltr || SentenceData[k].HasLTR;
+			}
+			word.dir = has_rtl ? 2 : (has_ltr ? 1 : 0);
+			words.push_back (word);
+			index = word.last;
+		}
+		for (size_t w = 0; w < words.size (); w ++) {
+			if (words[w].dir != 0) {
+				continue;
+			}
+			bool ltr_before = false;
+			bool ltr_after = false;
+			for (size_t k = w; k-- > 0; ) {
+				if (words[k].dir != 0) { ltr_before = (words[k].dir == 1); break; }
+			}
+			for (size_t k = w + 1; k < words.size (); k ++) {
+				if (words[k].dir != 0) { ltr_after = (words[k].dir == 1); break; }
+			}
+			words[w].dir = (ltr_before && ltr_after) ? 3 : 2;
+		}
+
+		//	Blocks: an RTL word on its own, or a run of LTR words.
+		for (size_t w = 0; w < words.size (); ) {
+			size_t w_end = w + 1;
+			if (words[w].dir != 2) {
+				while (w_end < words.size () && words[w_end].dir != 2) {
+					w_end ++;
+				}
+			}
+			const int first = words[w].first;
+			const int last = words[w_end - 1].last;
+			float left = SentenceData[first].ScreenRect.Left;
+			float right = SentenceData[first].ScreenRect.Right;
+			for (int k = first; k <= last; k ++) {
+				left = min (left, SentenceData[k].ScreenRect.Left);
+				right = max (right, SentenceData[k].ScreenRect.Right);
+			}
+			const float shift = span - right - left;
+			for (int k = first; k <= last; k ++) {
+				delta[k] = shift;
+			}
+			w = w_end;
+		}
+		line_start = line_end;
+	}
+
+	for (int index = 0; index < count; index ++) {
+		SentenceData[index].ScreenRect.Left		+= delta[index];
+		SentenceData[index].ScreenRect.Right	+= delta[index];
+	}
+
+	//	The hotkey letter is drawn separately at (hkX, hkY); move it with the chunk it was in.
+	if (hkX != nullptr && hkY != nullptr) {
+		for (int index = 0; index < count; index ++) {
+			if (original[index].Top == (float)*hkY && (float)*hkX >= original[index].Left && (float)*hkX < original[index].Right) {
+				*hkX += (int)delta[index];
+				break;
+			}
+		}
 	}
 }
 
@@ -675,7 +1392,9 @@ Render2DSentenceClass::Allocate_New_Surface (const WCHAR *text, bool justCalcExt
 		//
 		//	Create the new surface
 		//
+		GX_TRACE("Allocate_New_Surface: about to create SurfaceClass size=%d\n", CurrTextureSize);
 		CurSurface = NEW_REF (SurfaceClass, (CurrTextureSize, CurrTextureSize, WW3D_FORMAT_A4R4G4B4));
+		GX_TRACE("Allocate_New_Surface: SurfaceClass created=%p\n", (void*)CurSurface);
 		WWASSERT (CurSurface != nullptr);
 		CurSurface->Add_Ref ();
 
@@ -692,6 +1411,7 @@ Render2DSentenceClass::Allocate_New_Surface (const WCHAR *text, bool justCalcExt
 	//
 	TextureOffset.Set (0, 0);
 	TextureStartX = 0;
+	LastCharOverhang = 0;
 }
 
 float FindStartingXPos( const WCHAR *text )
@@ -706,6 +1426,13 @@ float FindStartingXPos( const WCHAR *text )
 ////////////////////////////////////////////////////////////////////////////////////
 void	Render2DSentenceClass::Build_Sentence_Centered (const WCHAR *text, int *hkX, int *hkY)
 {
+	// TheSuperHackers @bugfix Guard against a null Font (see Get_Text_Extents):
+	// this function is reachable directly from Build_Sentence(), which already
+	// checks for null, but also indirectly (e.g. by future callers), so check
+	// again here defensively.
+	if (Font == nullptr || text == nullptr)
+		return;
+
 	float char_height = Font->Get_Char_Height ();
 	int		wordWidth = 0;
 	int notCenteredHotkeyX = 0;
@@ -716,6 +1443,9 @@ void	Render2DSentenceClass::Build_Sentence_Centered (const WCHAR *text, int *hkX
 	//	Start fresh
 	//
 	Reset_Sentence_Data ();
+	PendingLeadPad = 0;
+	ChunkHasRTL = false;
+	ChunkHasLTR = false;
 	Cursor.Set (0, 0);
 
 	//
@@ -856,14 +1586,14 @@ void	Render2DSentenceClass::Build_Sentence_Centered (const WCHAR *text, int *hkX
 			}
 			float char_spacing = Font->Get_Char_Spacing (ch);
 
-			bool exceeded_texture_width	= ((TextureOffset.I + char_spacing) >= CurrTextureSize);
+			bool exceeded_texture_width	= ((TextureOffset.I + Font->Get_Char_Width (ch)) >= CurrTextureSize);
 			bool encountered_break_char	= (ch == L' ' || ch == L'\n' || ch == 0);
 
 			//
 			//	Do we need to record this portion of the sentence to its own chunk?
 			//
 			if (exceeded_texture_width || encountered_break_char) {
-				Record_Sentence_Chunk ();
+				Record_Sentence_Chunk (!encountered_break_char);
 
 				//
 				//	Adjust the positions
@@ -905,20 +1635,33 @@ void	Render2DSentenceClass::Build_Sentence_Centered (const WCHAR *text, int *hkX
 				//	Ensure the surface is locked
 				//
 				if (LockedPtr == nullptr) {
-					LockedPtr = (uint16 *)CurSurface->Lock (&LockedStride);
+					LockedPtr = CurSurface->Lock (&LockedStride);
 					WWASSERT (LockedPtr != nullptr);
+					// GeneralsX @bugfix Android port 31/07/2026 CurSurface was created
+					// with WW3D_FORMAT_A4R4G4B4, but Patches/dxvk-mali-g76-4444-format.patch
+					// maps that D3D9 format to a real 32-bit VK_FORMAT_B8G8R8A8_UNORM on
+					// this device (Mali-G76 can't create the packed 16-bit format DXVK
+					// would otherwise use), so the surface's real bytes-per-pixel no
+					// longer matches Get_Bytes_Per_Pixel()'s WW3D_FORMAT_A4R4G4B4 table
+					// entry (still 2). Comparing the pitch DXVK actually returned
+					// against the known pixel width (rather than assuming an exact
+					// stride == width * bpp, which Vulkan does not guarantee for a
+					// linear-tiled image -- a driver is free to pad each row) keeps
+					// this correct regardless of which format substitution, if any,
+					// is active for the current device.
+					LockedBytesPerPixel = (LockedStride >= CurrTextureSize * 4) ? 4 : 2;
 				}
 
 				//
 				//	Check to ensure the text will fit on this texture
 				//
-				WWASSERT (((TextureOffset.I + char_spacing) < CurrTextureSize) && ((TextureOffset.J + char_height) < CurrTextureSize));
+				WWASSERT (((TextureOffset.I + Font->Get_Char_Width (ch)) <= CurrTextureSize) && ((TextureOffset.J + char_height) < CurrTextureSize));
 
 				//
 				//	Blit the character to the surface
 				//
 				if(!dontBlit)
-					Font->Blit_Char (ch, LockedPtr, LockedStride, TextureOffset.I, TextureOffset.J);
+					Font->Blit_Char (ch, LockedPtr, LockedStride, LockedBytesPerPixel, TextureOffset.I, TextureOffset.J);
 
 				if (dontBlit) {
 					// we don't blit for a hot key character.  So add extra spacing.
@@ -929,6 +1672,11 @@ void	Render2DSentenceClass::Build_Sentence_Centered (const WCHAR *text, int *hkX
 					}
 				}
 
+				// GeneralsX @bugfix Android port 30/07/2026 see Record_Sentence_Chunk.
+				LastCharOverhang = dontBlit ? 0
+					: max( 0, (int)(Font->Get_Char_Width (ch) - char_spacing) );
+
+				Note_Chunk_Char (ch);
 				TextureOffset.I += char_spacing;
 			}
 		}
@@ -952,6 +1700,13 @@ void	Render2DSentenceClass::Build_Sentence_Centered (const WCHAR *text, int *hkX
 ////////////////////////////////////////////////////////////////////////////////////
 Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, int *hkX, int *hkY, bool justCalcExtents)
 {
+	// TheSuperHackers @bugfix Guard against a null Font (see Get_Text_Extents):
+	// Get_Formatted_Text_Extents() calls this directly, bypassing the null
+	// check in Build_Sentence(), so a font that failed to load could otherwise
+	// reach Font->Get_Char_Height()/Get_Char_Spacing() below with Font==nullptr.
+	if (Font == nullptr || text == nullptr)
+		return Vector2 (0, 0);
+
 	Vector2 cursor = Cursor;
 	int textureStartX = TextureStartX;
 	float maxX = 0;
@@ -969,6 +1724,9 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 	if (!justCalcExtents)
 	{
 		Reset_Sentence_Data ();
+		PendingLeadPad = 0;
+		ChunkHasRTL = false;
+		ChunkHasLTR = false;
 	}
 	Cursor.Set (0, 0);
 
@@ -1006,7 +1764,7 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 		}
 		float char_spacing = Font->Get_Char_Spacing (ch);
 
-		bool exceeded_texture_width	= ((TextureOffset.I + char_spacing) >= CurrTextureSize);
+		bool exceeded_texture_width	= ((TextureOffset.I + Font->Get_Char_Width (ch)) >= CurrTextureSize);
 		bool encountered_break_char	= (ch == L' ' || ch == L'\n' || ch == 0);
 		bool wordBiggerThenLine = ((useHardWordWrap) && ( WrapWidth != 0 ) &&((Cursor.X + TextureOffset.I -TextureStartX + char_spacing) >= WrapWidth));
 		//
@@ -1015,7 +1773,13 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 		if (exceeded_texture_width || encountered_break_char|| wordBiggerThenLine) {
 			if (!justCalcExtents)
 			{
-				Record_Sentence_Chunk ();
+				Record_Sentence_Chunk (exceeded_texture_width && !encountered_break_char && !wordBiggerThenLine);
+			}
+			// GeneralsX @feature Android port 27/09/2026 The space that ended this chunk is blitted
+			// at the start of the next one; Mirror_RTL_Lines cuts it off there.
+			if (!justCalcExtents)
+			{
+				PendingLeadPad = (ch == L' ') ? char_spacing : 0;
 			}
 
 			//
@@ -1094,22 +1858,44 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 			if (!justCalcExtents)
 			{
 				if (LockedPtr == nullptr) {
-					LockedPtr = (uint16 *)CurSurface->Lock (&LockedStride);
+					LockedPtr = CurSurface->Lock (&LockedStride);
 					WWASSERT (LockedPtr != nullptr);
+					// GeneralsX @bugfix Android port 31/07/2026 CurSurface was created
+					// with WW3D_FORMAT_A4R4G4B4, but Patches/dxvk-mali-g76-4444-format.patch
+					// maps that D3D9 format to a real 32-bit VK_FORMAT_B8G8R8A8_UNORM on
+					// this device (Mali-G76 can't create the packed 16-bit format DXVK
+					// would otherwise use), so the surface's real bytes-per-pixel no
+					// longer matches Get_Bytes_Per_Pixel()'s WW3D_FORMAT_A4R4G4B4 table
+					// entry (still 2). Comparing the pitch DXVK actually returned
+					// against the known pixel width (rather than assuming an exact
+					// stride == width * bpp, which Vulkan does not guarantee for a
+					// linear-tiled image -- a driver is free to pad each row) keeps
+					// this correct regardless of which format substitution, if any,
+					// is active for the current device.
+					LockedBytesPerPixel = (LockedStride >= CurrTextureSize * 4) ? 4 : 2;
 				}
 			}
 
 			//
 			//	Check to ensure the text will fit on this texture
 			//
-			WWASSERT (((TextureOffset.I + char_spacing) < CurrTextureSize) && ((TextureOffset.J + char_height) < CurrTextureSize));
+			WWASSERT (((TextureOffset.I + Font->Get_Char_Width (ch)) <= CurrTextureSize) && ((TextureOffset.J + char_height) < CurrTextureSize));
 
 			//
 			//	Blit the character to the surface
 			//
 			if (!justCalcExtents && !dontBlit )
 			{
-				Font->Blit_Char (ch, LockedPtr, LockedStride, TextureOffset.I, TextureOffset.J);
+				Font->Blit_Char (ch, LockedPtr, LockedStride, LockedBytesPerPixel, TextureOffset.I, TextureOffset.J);
+			}
+
+			// GeneralsX @bugfix Android port 30/07/2026 see Record_Sentence_Chunk.
+			LastCharOverhang = dontBlit ? 0
+				: max( 0, (int)(Font->Get_Char_Width (ch) - char_spacing) );
+
+			if (!justCalcExtents)
+			{
+				Note_Chunk_Char (ch);
 			}
 			TextureOffset.I += char_spacing;
 		}
@@ -1140,6 +1926,18 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 void
 Render2DSentenceClass::Build_Sentence (const WCHAR *text, int *hkX, int *hkY)
 {
+#if defined(__ANDROID__)
+	struct GxUiTimer {
+		std::chrono::steady_clock::time_point t0;
+		int bucket;
+		GxUiTimer(int b) : t0(std::chrono::steady_clock::now()), bucket(b) {}
+		~GxUiTimer() {
+			d3d8gles_AddUiTiming(bucket,
+				std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count());
+		}
+	} gxUiTimer(D3D8GLES_UITIME_TEXT_RASTER);
+#endif
+
 	if (text == nullptr) {
 		return ;
 	}
@@ -1147,10 +1945,19 @@ Render2DSentenceClass::Build_Sentence (const WCHAR *text, int *hkX, int *hkY)
 	if (Font == nullptr)
 		return;
 
+	// GeneralsX @feature Android port 27/09/2026 RTL text is shaped and put in visual word order
+	// before layout, and its lines mirrored after it (see Mirror_RTL_Lines).
+	std::vector<WCHAR> rtl_buffer;
+	bool is_rtl = false;
+	text = Prepare_RTL_Text(text, rtl_buffer, &is_rtl);
+
 	if(Centered && (WrapWidth > 0 || wcschr(text,L'\n')))
 		Build_Sentence_Centered(text, hkX, hkY);
 	else
 		Build_Sentence_Not_Centered(text, hkX, hkY);
+
+	if (is_rtl)
+		Mirror_RTL_Lines(hkX, hkY);
 
 }
 
@@ -1172,6 +1979,8 @@ FontCharsClass::FontCharsClass () :
 #if defined(SAGE_USE_FREETYPE) && !defined(_WIN32)
 	FTLibrary( nullptr ),
 	FTFace( nullptr ),
+	FTFallbackFaceCount( 0 ),
+	FTFallbackFacesLoaded( false ),
 #endif
 	CurrPixelOffset( 0 ),
 	PointSize( 0 ),
@@ -1183,6 +1992,9 @@ FontCharsClass::FontCharsClass () :
 {
 	AlternateUnicodeFont = nullptr;
 	::memset( ASCIICharArray, 0, sizeof (ASCIICharArray) );
+#if defined(SAGE_USE_FREETYPE) && !defined(_WIN32)
+	::memset( FTFallbackFaces, 0, sizeof (FTFallbackFaces) );
+#endif
 }
 
 
@@ -1229,13 +2041,10 @@ FontCharsClass::Get_Char_Data (WCHAR ch)
 	{
 		// GeneralsX @bugfix fbraz 03/06/2026 Log ALL Cyrillic delegations for diagnostics
 		if (ch >= 0x0400 && ch <= 0x04FF) {
-			char log_buffer[512];
-			sprintf(log_buffer,
-				"[GX-ISSUE144] Get_Char_Data delegate U+%04X from=%s to=%s",
+			GX_TRACE("[GX-ISSUE144] Get_Char_Data delegate U+%04X from=%s to=%s\n",
 				(unsigned int)ch,
 				GDIFontName.str(),
 				AlternateUnicodeFont->GDIFontName.str());
-			fprintf(stderr, "%s\n", log_buffer);
 		}
 		return AlternateUnicodeFont->Get_Char_Data( glyph );
 	}
@@ -1289,6 +2098,16 @@ FontCharsClass::Get_Char_Spacing (WCHAR ch)
 {
 	const FontCharsClassCharDataStruct	* data = Get_Char_Data( ch );
 	if ( data != nullptr ) {
+		// GeneralsX @bugfix Android port 30/07/2026 prefer the real
+		// typographic advance when the backend recorded one. The legacy
+		// formula below derives spacing from the atlas cell width, but the
+		// FreeType backend has to widen that cell whenever a glyph's bitmap
+		// overhangs its advance -- so deriving spacing from it inflated the
+		// step by each glyph's overhang, producing ragged gaps inside words
+		// ("S OL O PL AY" instead of "SOLO PLAY").
+		if ( data->Advance > 0 ) {
+			return data->Advance;
+		}
 		if ( data->Width != 0 ) {
 			return data->Width - PixelOverlap - CharOverhang;
 		}
@@ -1304,31 +2123,58 @@ FontCharsClass::Get_Char_Spacing (WCHAR ch)
 //
 ////////////////////////////////////////////////////////////////////////////////////
 void
-FontCharsClass::Blit_Char (WCHAR ch, uint16 *dest_ptr, int dest_stride, int x, int y)
+FontCharsClass::Blit_Char (WCHAR ch, void *dest_ptr, int dest_stride, int dest_bytes_per_pixel, int x, int y)
 {
 	const FontCharsClassCharDataStruct	* data = Get_Char_Data( ch );
 	if ( data != nullptr && data->Width != 0 ) {
 
-		//
-		//	Setup the src and destination pointers
-		//
-		int dest_inc		= (dest_stride >> 1);
+		// GeneralsX @bugfix Android port 31/07/2026 data->Buffer (the glyph
+		// cache Store_Freetype_Char/Store_GDI_Char wrote into) is always
+		// packed 16-bit A4R4G4B4 -- that is this engine's own private cache
+		// format and is untouched by any D3D/DXVK format substitution. The
+		// destination surface is a different story: on a device where DXVK
+		// had to remap WW3D_FORMAT_A4R4G4B4 to a real 32-bit format (see the
+		// call site), each source texel must be unpacked and re-expanded
+		// into 8-bit-per-channel BGRA8 instead of written verbatim.
+		uint8 *dest_row = static_cast<uint8*>(dest_ptr) + dest_stride * y + dest_bytes_per_pixel * x;
 		uint16 *src_ptr	= data->Buffer;
-		dest_ptr				+= (dest_inc * y) + x;
 
-		//
-		//	Simply copy the data from the src buffer to the destination
-		//
-		for ( int row = 0; row < CharHeight; row ++ ) {
-			for ( int col = 0; col < data->Width; col ++ ) {
-				uint16 curData = *src_ptr;
-				if (col<PixelOverlap) {
-					curData |= dest_ptr[col];
+		if (dest_bytes_per_pixel == 4) {
+			for ( int row = 0; row < CharHeight; row ++ ) {
+				uint32 *dest32 = reinterpret_cast<uint32*>(dest_row);
+				for ( int col = 0; col < data->Width; col ++ ) {
+					uint16 packed = *src_ptr++;
+					// Unpack this engine's 4-bit-alpha/12-bit-color cache
+					// format and replicate each nibble into a full byte
+					// (0-15 -> 0-255 evenly) to build a BGRA8 word matching
+					// VK_FORMAT_B8G8R8A8_UNORM's byte order.
+					unsigned a4 = (packed >> 12) & 0xF;
+					unsigned r4 = (packed >> 8)  & 0xF;
+					unsigned g4 = (packed >> 4)  & 0xF;
+					unsigned b4 =  packed        & 0xF;
+					uint32 curData = ((a4 << 4 | a4) << 24)
+					               | ((r4 << 4 | r4) << 16)
+					               | ((g4 << 4 | g4) << 8)
+					               |  (b4 << 4 | b4);
+					if (col < PixelOverlap) {
+						curData |= dest32[col];
+					}
+					dest32[col] = curData;
 				}
-				dest_ptr[col] = curData;
-				src_ptr++;
+				dest_row += dest_stride;
 			}
-			dest_ptr	+= dest_inc;
+		} else {
+			for ( int row = 0; row < CharHeight; row ++ ) {
+				uint16 *dest16 = reinterpret_cast<uint16*>(dest_row);
+				for ( int col = 0; col < data->Width; col ++ ) {
+					uint16 curData = *src_ptr++;
+					if (col < PixelOverlap) {
+						curData |= dest16[col];
+					}
+					dest16[col] = curData;
+				}
+				dest_row += dest_stride;
+			}
 		}
 	}
 }
@@ -1645,23 +2491,109 @@ FontCharsClass::Update_Current_Buffer (int char_width)
 }
 
 #if defined(SAGE_USE_FREETYPE) && !defined(_WIN32)
+#include <strings.h>
+#include <unistd.h>
 
-#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+#if (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE) || defined(__ANDROID__)
 
 #include <cctype>
 #include <cstdio>
 #include <unistd.h>
+#include <dirent.h>
+#include <map>
+#include <string>
 
 ////////////////////////////////////////////////////////////////////////////////////
 //
-//	Locate_Font_FontConfig (iOS)
+//	Locate_Font_FontConfig (iOS/Android)
 //
-// iOS has no fontconfig and no user-accessible system font files. Fonts are
-// resolved from a "fonts" directory below the current working directory (the
-// app's Documents folder, where game data also lives). The requested face name
+// iOS and Android have no fontconfig and no user-accessible system font files
+// (Android ships fonts in /system/fonts but offers no name-resolution API to
+// native code). Fonts are resolved from a "fonts" directory below the current
+// working directory (the app's game-data folder). The requested face name
 // is normalized (lowercase, spaces stripped) and tried as <name>.ttf/.otf/.ttc;
 // arial.ttf serves as the universal fallback since the game UI is Arial-based.
 ////////////////////////////////////////////////////////////////////////////////////
+// GeneralsX @feature Android port 18/10/2026 Fonts by the name inside them, not only by file name.
+// A mod's font file is rarely named after its family ("zh_font_bd.ttf" for "Generals Bold"), and a
+// mod may keep it in Fonts/ or the game folder itself; they all fell back to Arial. Every font file
+// in those folders is opened once with FreeType and indexed by its family name (and its bold face
+// separately). Order: a file named like the request in fonts/ (the player's own replacement, as
+// before), then the family index, then the bundled Arial.
+namespace
+{
+	std::string gxNormalizeFontName( const char *name )
+	{
+		std::string out;
+		for ( const char *p = name; p != nullptr && *p != '\0'; ++p ) {
+			if ( *p != ' ' && *p != '-' && *p != '_' ) {
+				out += (char)tolower( (unsigned char)*p );
+			}
+		}
+		return out;
+	}
+
+	struct GXFontIndex
+	{
+		std::map<std::string, std::string> regular;   // normalized family -> file
+		std::map<std::string, std::string> bold;
+	};
+
+	const GXFontIndex &gxFontIndex()
+	{
+		static GXFontIndex index;
+		static bool built = false;
+		if ( built ) {
+			return index;
+		}
+		built = true;
+		FT_Library library = nullptr;
+		if ( FT_Init_FreeType( &library ) != 0 ) {
+			return index;
+		}
+		const char *roots[] = { "fonts", "Fonts", ".", getenv( "GENERALSX_BUNDLED_FONTS_DIR" ) };
+		int indexed = 0;
+		for ( size_t r = 0; r < sizeof(roots) / sizeof(roots[0]); ++r ) {
+			if ( roots[r] == nullptr || roots[r][0] == '\0' ) {
+				continue;
+			}
+			DIR *dir = opendir( roots[r] );
+			if ( dir == nullptr ) {
+				continue;
+			}
+			while ( struct dirent *entry = readdir( dir ) ) {
+				std::string file = entry->d_name;
+				std::string lower = gxNormalizeFontName( file.c_str() );
+				if ( lower.size() < 5 ) {
+					continue;
+				}
+				const std::string ext = lower.substr( lower.size() - 4 );
+				if ( ext != ".ttf" && ext != ".otf" && ext != ".ttc" ) {
+					continue;
+				}
+				std::string path = std::string( roots[r] ) + "/" + file;
+				FT_Face face = nullptr;
+				if ( FT_New_Face( library, path.c_str(), 0, &face ) != 0 || face == nullptr ) {
+					continue;
+				}
+				if ( face->family_name != nullptr ) {
+					const std::string family = gxNormalizeFontName( face->family_name );
+					const bool isBold = ( face->style_flags & FT_STYLE_FLAG_BOLD ) != 0;
+					std::map<std::string, std::string> &table = isBold ? index.bold : index.regular;
+					// The first folder in the list wins: the player's fonts/ over the game's own.
+					table.insert( std::make_pair( family, path ) );
+					++indexed;
+				}
+				FT_Done_Face( face );
+			}
+			closedir( dir );
+		}
+		FT_Done_FreeType( library );
+		fprintf( stderr, "[font] indexed %d font files by family name\n", indexed );
+		return index;
+	}
+}
+
 const char *
 FontCharsClass::Locate_Font_FontConfig (const char *font_name)
 {
@@ -1675,26 +2607,67 @@ FontCharsClass::Locate_Font_FontConfig (const char *font_name)
 	}
 	normalized[n] = '\0';
 
+	// GeneralsX @bugfix Android port 05/10/2026 Issue #36: a second place to look. The launcher
+	// copies the bundled fonts into the game folder, and that copy fails silently when the
+	// folder cannot be written (Android 16 custom ROM: no fonts/ folder, every label blank). The
+	// app's own external files dir always holds them -- the launcher unpacks the APK's copies
+	// there on every start, no permission needed -- and SDL3Main.cpp names it in
+	// GENERALSX_BUNDLED_FONTS_DIR. The game folder is still searched first, so a player's own
+	// replacement font keeps winning.
+	const char *roots[2] = { "fonts", getenv( "GENERALSX_BUNDLED_FONTS_DIR" ) };
 	static const char *extensions[] = { ".ttf", ".otf", ".ttc" };
-	char candidate[256];
-	for ( size_t i = 0; i < sizeof(extensions) / sizeof(extensions[0]); ++i ) {
-		snprintf( candidate, sizeof(candidate), "fonts/%s%s", normalized, extensions[i] );
+	char candidate[512];
+	for ( size_t r = 0; r < sizeof(roots) / sizeof(roots[0]); ++r ) {
+		if ( roots[r] == nullptr || roots[r][0] == '\0' ) {
+			continue;
+		}
+		for ( size_t i = 0; i < sizeof(extensions) / sizeof(extensions[0]); ++i ) {
+			snprintf( candidate, sizeof(candidate), "%s/%s%s", roots[r], normalized, extensions[i] );
+			if ( access( candidate, R_OK ) == 0 ) {
+				FreetypeFontPath = candidate;
+				return FreetypeFontPath;
+			}
+		}
+	}
+
+	// By the family name inside the files (a mod's font, whatever its file is called): the bold
+	// face for a bold request when there is one, else the regular face, else whichever exists.
+	{
+		const GXFontIndex &index = gxFontIndex();
+		const std::string family = gxNormalizeFontName( font_name );
+		const std::map<std::string, std::string> *order[2] = {
+			IsBold ? &index.bold : &index.regular,
+			IsBold ? &index.regular : &index.bold };
+		for ( int k = 0; k < 2; ++k ) {
+			std::map<std::string, std::string>::const_iterator it = order[k]->find( family );
+			if ( it != order[k]->end() ) {
+				FreetypeFontPath = it->second.c_str();
+				return FreetypeFontPath;
+			}
+		}
+	}
+
+	// Fall back to the Arial-equivalent face shipped with the app
+	for ( size_t r = 0; r < sizeof(roots) / sizeof(roots[0]); ++r ) {
+		if ( roots[r] == nullptr || roots[r][0] == '\0' ) {
+			continue;
+		}
+		snprintf( candidate, sizeof(candidate), "%s/arial.ttf", roots[r] );
 		if ( access( candidate, R_OK ) == 0 ) {
+			static bool s_logged = false;
+			if ( !s_logged ) {
+				s_logged = true;
+				fprintf( stderr, "[font] '%s' not found by file or family name; Arial in its place (logged once)\n", font_name );
+			}
 			FreetypeFontPath = candidate;
 			return FreetypeFontPath;
 		}
 	}
 
-	// Fall back to the Arial-equivalent face shipped with the app
-	if ( access( "fonts/arial.ttf", R_OK ) == 0 ) {
-		FreetypeFontPath = "fonts/arial.ttf";
-		return FreetypeFontPath;
-	}
-
 	return nullptr;
 }
 
-#else // !TARGET_OS_IPHONE
+#else // !(TARGET_OS_IPHONE || __ANDROID__)
 
 ////////////////////////////////////////////////////////////////////////////////////
 //
@@ -1754,7 +2727,7 @@ FontCharsClass::Locate_Font_FontConfig (const char *font_name)
 	return font_path;
 }
 
-#endif // !TARGET_OS_IPHONE
+#endif // !(TARGET_OS_IPHONE || __ANDROID__)
 
 
 ////////////////////////////////////////////////////////////////////////////////////
@@ -1842,15 +2815,12 @@ FontCharsClass::Create_Freetype_Font (const char *font_name)
 
 	// GeneralsX @bugfix fbraz 03/06/2026 Log FreeType font details for Cyrillic font issue
 	{
-		char log_buffer[512];
-		sprintf(log_buffer,
-			"[GX-ISSUE144] Freetype path=%s name=%s family=%s num_glyphs=%ld has_Cyrillic_Caps=%s",
+		GX_TRACE("[GX-ISSUE144] Freetype path=%s name=%s family=%s num_glyphs=%ld has_Cyrillic_Caps=%s\n",
 			font_path,
 			font_name,
 			FTFace->family_name ? FTFace->family_name : "<null>",
 			FTFace->num_glyphs,
 			FT_Get_Char_Index(FTFace, 0x0410) != 0 ? "YES" : "NO");
-		fprintf(stderr, "%s\n", log_buffer);
 	}
 
 	if ( doingGenerals ) {
@@ -1877,26 +2847,62 @@ FontCharsClass::Create_Freetype_Font (const char *font_name)
 const FontCharsClassCharDataStruct *
 FontCharsClass::Store_Freetype_Char (WCHAR ch)
 {
+	GX_TRACE("Store_Freetype_Char: enter ch=U+%04X font=%s FTFace=%p\n", (unsigned int)ch, GDIFontName.str(), (void*)FTFace);
+
 	//
 	//	Get the glyph index for the character
 	//
 	FT_UInt glyph_index = FT_Get_Char_Index( FTFace, ch );
+	GX_TRACE("Store_Freetype_Char: FT_Get_Char_Index returned glyph_index=%u\n", (unsigned int)glyph_index);
+
+	// GeneralsX @bugfix Android port 27/09/2026 A code point the face has no glyph for used to be
+	// rendered as glyph 0 (an empty box). The game text for zh/ko/ar/fa is almost entirely such
+	// code points, because the bundled faces are Latin/Cyrillic only, so look the glyph up in the
+	// fallback faces (system CJK/Arabic fonts) and render it from whichever face has it.
+	FT_Face face = FTFace;
+	if ( glyph_index == 0 && ch >= 0x80 ) {
+		FT_UInt fallback_index = 0;
+		FT_Face fallback = Find_Freetype_Fallback_Face( ch, &fallback_index );
+		if ( fallback != nullptr ) {
+			face = fallback;
+			glyph_index = fallback_index;
+		} else if ( Arabic_Presentation_Base( ch ) == 0 ) {
+			// Said once per code point, so a box on screen can be traced to the character a
+			// fallback font is still missing for.
+			static uint8 s_reported[0x10000 / 8];
+			const unsigned int code = (unsigned int)ch & 0xFFFFu;
+			if ( ( s_reported[code >> 3] & ( 1u << ( code & 7 ) ) ) == 0 ) {
+				s_reported[code >> 3] |= (uint8)( 1u << ( code & 7 ) );
+				fprintf( stderr, "[font] no glyph for U+%04X in %s or any fallback face\n", code, GDIFontName.str() );
+			}
+		} else {
+			// GeneralsX @feature Android port 27/09/2026 A face with Arabic letters but without
+			// the presentation-forms block: draw the unjoined letter rather than a box.
+			const WCHAR base = Arabic_Presentation_Base( ch );
+			glyph_index = FT_Get_Char_Index( FTFace, base );
+			if ( glyph_index == 0 ) {
+				fallback = Find_Freetype_Fallback_Face( base, &fallback_index );
+				if ( fallback != nullptr ) {
+					face = fallback;
+					glyph_index = fallback_index;
+				}
+			}
+		}
+	}
 
 	// GeneralsX @bugfix fbraz 03/06/2026 Log ALL Cyrillic character rendering attempts
 	if (ch >= 0x0400 && ch <= 0x04FF) {
-		char log_buffer[512];
-		sprintf(log_buffer,
-			"[GX-ISSUE144] Store_Freetype_Char U+%04X glyph_idx=%u font=%s",
+		GX_TRACE("[GX-ISSUE144] Store_Freetype_Char U+%04X glyph_idx=%u font=%s\n",
 			(unsigned int)ch,
 			(unsigned int)glyph_index,
 			GDIFontName.str());
-		fprintf(stderr, "%s\n", log_buffer);
 	}
 
 	//
 	//	Load the glyph (without rendering yet)
 	//
-	FT_Error error = FT_Load_Glyph( FTFace, glyph_index, FT_LOAD_DEFAULT );
+	FT_Error error = FT_Load_Glyph( face, glyph_index, FT_LOAD_DEFAULT );
+	GX_TRACE("Store_Freetype_Char: FT_Load_Glyph returned error=%d\n", (int)error);
 	if ( error != 0 ) {
 		return nullptr;
 	}
@@ -1904,12 +2910,15 @@ FontCharsClass::Store_Freetype_Char (WCHAR ch)
 	//
 	//	Convert to an anti-aliased bitmap
 	//
-	error = FT_Render_Glyph( FTFace->glyph, FT_RENDER_MODE_NORMAL );
+	error = FT_Render_Glyph( face->glyph, FT_RENDER_MODE_NORMAL );
+	GX_TRACE("Store_Freetype_Char: FT_Render_Glyph returned error=%d\n", (int)error);
 	if ( error != 0 ) {
 		return nullptr;
 	}
 
-	FT_GlyphSlot glyph = FTFace->glyph;
+	FT_GlyphSlot glyph = face->glyph;
+	GX_TRACE("Store_Freetype_Char: glyph slot=%p bitmap.width=%u bitmap.rows=%u advance.x=%ld\n",
+		(void*)glyph, glyph ? glyph->bitmap.width : 0u, glyph ? glyph->bitmap.rows : 0u, glyph ? (long)glyph->advance.x : 0L);
 
 	//
 	//	Calculate X position (special case for 'W')
@@ -1955,11 +2964,31 @@ FontCharsClass::Store_Freetype_Char (WCHAR ch)
 	//
 	//	Copy FreeType bitmap to our buffer (convert 8-bit gray → 16-bit format)
 	//
+	// GeneralsX @bugfix Android port 14/07/2026 y_offset/x_offset are only
+	// clamped to >= 0 above, never to the buffer's actual reserved region
+	// (char_width * CharHeight uint16s, carved out of a fixed 32768-entry
+	// FontCharsBuffer in Update_Current_Buffer()). A glyph whose real bitmap
+	// overshoots the font's nominal ascender/descent (bitmap_top taller than
+	// CharAscent, or bitmap.rows taller than CharHeight -- both plausible for
+	// large bold display fonts) pushes dst_index past this glyph's slice and
+	// silently corrupts whatever comes next in the buffer, up to and including
+	// memory past the struct's own fixed array -- a heap write with no
+	// exception and no signal until something unrelated reads the corrupted
+	// memory later. Skip any row/col that would land outside this glyph's
+	// own [0, char_width*CharHeight) region instead of writing blindly.
 	for ( unsigned int row = 0; row < glyph->bitmap.rows; row++ ) {
+		int dst_row = y_offset + (int)row;
+		if ( dst_row < 0 || dst_row >= CharHeight )
+			continue;
+
 		int src_index = row * glyph->bitmap.pitch;
-		int dst_index = (y_offset + row) * char_width;
+		int dst_index = dst_row * char_width;
 
 		for ( unsigned int col = 0; col < glyph->bitmap.width; col++ ) {
+			int dst_col = x_offset + (int)col;
+			if ( dst_col < 0 || dst_col >= char_width )
+				continue;
+
 			//
 			//	Get 8-bit grayscale pixel
 			//
@@ -1975,7 +3004,7 @@ FontCharsClass::Store_Freetype_Char (WCHAR ch)
 			//	SAME FORMAT AS GDI IMPLEMENTATION
 			//
 			uint8 alpha_value = (pixel_value >> 4) & 0xF;
-			curr_buffer_p[dst_index + x_offset + col] = pixel_color | (alpha_value << 12);
+			curr_buffer_p[dst_index + dst_col] = pixel_color | (alpha_value << 12);
 		}
 	}
 
@@ -1985,6 +3014,12 @@ FontCharsClass::Store_Freetype_Char (WCHAR ch)
 	FontCharsClassCharDataStruct *char_data = W3DNEW FontCharsClassCharDataStruct;
 	char_data->Value = ch;
 	char_data->Width = (short)char_width;
+	// GeneralsX @bugfix Android port 30/07/2026 record the true advance
+	// separately from the atlas cell width above; see Get_Char_Spacing.
+	// Guard against a zero advance (some glyphs legitimately have none, and
+	// zero would mean "unset" to Get_Char_Spacing) by leaving it unset so the
+	// legacy formula still applies.
+	char_data->Advance = (short)(glyph->advance.x >> 6);
 	char_data->Buffer = BufferList[BufferList.Count() - 1]->Buffer + CurrPixelOffset;
 
 	//
@@ -2010,6 +3045,167 @@ FontCharsClass::Store_Freetype_Char (WCHAR ch)
 
 ////////////////////////////////////////////////////////////////////////////////////
 //
+//	Freetype fallback font files
+//
+// GeneralsX @bugfix Android port 27/09/2026 Candidate faces for glyphs the base face lacks.
+// Android ships its CJK/Arabic fonts in /system/fonts under stable file names; the Pan-CJK
+// collection's face 2 is Simplified Chinese, whose glyph set also covers Hangul and kana. A
+// fonts/fallback.* file in the game-data folder is tried first so a player can supply a face.
+// On fontconfig platforms the same families are resolved by name, and a candidate is only
+// accepted when fontconfig returns that family rather than its generic substitute.
+////////////////////////////////////////////////////////////////////////////////////
+namespace
+{
+struct FallbackFontFile
+{
+	const char *	path;
+	int				face_index;
+};
+
+static const FallbackFontFile kBundledFallbackFiles[] = {
+	{ "fonts/fallback.ttf", 0 },
+	{ "fonts/fallback.otf", 0 },
+	{ "fonts/fallback.ttc", 0 },
+};
+
+#if defined(__ANDROID__)
+static const FallbackFontFile kSystemFallbackFiles[] = {
+	{ "/system/fonts/NotoSansCJK-Regular.ttc", 2 },
+	{ "/system/fonts/NotoSansSC-Regular.otf", 0 },
+	{ "/system/fonts/NotoSansKR-Regular.otf", 0 },
+	{ "/system/fonts/DroidSansFallbackFull.ttf", 0 },
+	{ "/system/fonts/DroidSansFallback.ttf", 0 },
+	{ "/system/fonts/NotoNaskhArabic-Regular.ttf", 0 },
+	{ "/system/fonts/NotoNaskhArabicUI-Regular.ttf", 0 },
+	{ "/system/fonts/NotoSansArabic-Regular.ttf", 0 },
+	// GeneralsX @bugfix Android port 27/09/2026 Symbols. The GeneralsOnline lobby prefixes every
+	// room name with "[region][shield]", and the shield drew as an empty box here while the PC
+	// shows it: Windows' GDI links a missing glyph to its symbol fonts, and this list had none.
+	{ "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf", 0 },
+	{ "/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf", 0 },
+	{ "/system/fonts/NotoSansSymbols2-Regular.ttf", 0 },
+	{ "/system/fonts/DroidSans.ttf", 0 },
+};
+#endif
+
+#if !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE) && !defined(__ANDROID__)
+static const char *kFontconfigFallbackFamilies[] = {
+	"Noto Sans CJK SC",
+	"Noto Sans CJK KR",
+	"WenQuanYi Zen Hei",
+	"Droid Sans Fallback",
+	"Noto Naskh Arabic",
+	"Noto Sans Arabic",
+	"Noto Sans Symbols",
+	"Noto Sans Symbols2",
+	"DejaVu Sans",
+};
+#endif
+}
+
+void
+FontCharsClass::Load_Freetype_Fallback_Faces (void)
+{
+	FTFallbackFacesLoaded = true;
+	if ( FTLibrary == nullptr ) {
+		return;
+	}
+
+	const int font_height = FT_MulDiv( PointSize, 96, 72 );
+
+	auto add_face = [&]( const char *path, int face_index ) {
+		if ( FTFallbackFaceCount >= MAX_FT_FALLBACK_FACES ) {
+			return;
+		}
+		if ( FreetypeFontPath.Get_Length() > 0 && strcmp( path, FreetypeFontPath.Peek_Buffer() ) == 0 ) {
+			return;
+		}
+		FT_Face face = nullptr;
+		FT_Error error = FT_New_Face( FTLibrary, path, face_index, &face );
+		if ( error != 0 && face_index != 0 ) {
+			error = FT_New_Face( FTLibrary, path, 0, &face );
+		}
+		if ( error != 0 ) {
+			return;
+		}
+		if ( !FT_IS_SCALABLE( face ) || FT_Set_Pixel_Sizes( face, 0, font_height ) != 0 ) {
+			FT_Done_Face( face );
+			return;
+		}
+		GX_TRACE("[fontfallback] %s face %d family=%s glyphs=%ld for font=%s\n",
+			path, face_index, face->family_name ? face->family_name : "<null>", face->num_glyphs, GDIFontName.str());
+		FTFallbackFaces[FTFallbackFaceCount++] = face;
+	};
+
+	for ( const FallbackFontFile &file : kBundledFallbackFiles ) {
+		if ( access( file.path, R_OK ) == 0 ) {
+			add_face( file.path, file.face_index );
+		}
+	}
+
+#if defined(__ANDROID__)
+	for ( const FallbackFontFile &file : kSystemFallbackFiles ) {
+		if ( access( file.path, R_OK ) == 0 ) {
+			add_face( file.path, file.face_index );
+		}
+	}
+#elif !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+	FcConfig *config = FcInitLoadConfigAndFonts();
+	if ( config != nullptr ) {
+		for ( const char *family : kFontconfigFallbackFamilies ) {
+			FcPattern *pattern = FcNameParse( (const FcChar8*)family );
+			if ( pattern == nullptr ) {
+				continue;
+			}
+			FcConfigSubstitute( config, pattern, FcMatchPattern );
+			FcDefaultSubstitute( pattern );
+			FcResult result = FcResultNoMatch;
+			FcPattern *match = FcFontMatch( config, pattern, &result );
+			if ( match != nullptr && result == FcResultMatch ) {
+				FcChar8 *matched_family = nullptr;
+				FcChar8 *file_path = nullptr;
+				int face_index = 0;
+				FcPatternGetInteger( match, FC_INDEX, 0, &face_index );
+				if ( FcPatternGetString( match, FC_FAMILY, 0, &matched_family ) == FcResultMatch
+					&& strcasecmp( (const char*)matched_family, family ) == 0
+					&& FcPatternGetString( match, FC_FILE, 0, &file_path ) == FcResultMatch ) {
+					add_face( (const char*)file_path, face_index );
+				}
+			}
+			if ( match != nullptr ) {
+				FcPatternDestroy( match );
+			}
+			FcPatternDestroy( pattern );
+		}
+		FcConfigDestroy( config );
+	}
+#endif
+
+	if ( FTFallbackFaceCount == 0 ) {
+		GX_TRACE("[fontfallback] no fallback face found for font=%s; glyphs outside it render empty\n", GDIFontName.str());
+	}
+}
+
+FT_Face
+FontCharsClass::Find_Freetype_Fallback_Face (WCHAR ch, FT_UInt *glyph_index)
+{
+	if ( !FTFallbackFacesLoaded ) {
+		Load_Freetype_Fallback_Faces();
+	}
+
+	for ( int i = 0; i < FTFallbackFaceCount; i++ ) {
+		FT_UInt index = FT_Get_Char_Index( FTFallbackFaces[i], ch );
+		if ( index != 0 ) {
+			*glyph_index = index;
+			return FTFallbackFaces[i];
+		}
+	}
+	return nullptr;
+}
+
+
+////////////////////////////////////////////////////////////////////////////////////
+//
 //	Free_Freetype_Font
 //
 // GeneralsX @build fbraz 11/02/2026 BenderAI - Cleanup FreeType resources
@@ -2024,6 +3220,13 @@ FontCharsClass::Free_Freetype_Font (void)
 		FT_Done_Face( FTFace );
 		FTFace = nullptr;
 	}
+
+	for ( int i = 0; i < FTFallbackFaceCount; i++ ) {
+		FT_Done_Face( FTFallbackFaces[i] );
+		FTFallbackFaces[i] = nullptr;
+	}
+	FTFallbackFaceCount = 0;
+	FTFallbackFacesLoaded = false;
 
 	//
 	//	Free the FreeType library

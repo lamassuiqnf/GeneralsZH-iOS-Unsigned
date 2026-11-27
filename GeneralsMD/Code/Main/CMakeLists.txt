@@ -76,6 +76,8 @@ target_sources(z_generals PRIVATE
     $<$<NOT:$<BOOL:${WIN32}>>:SDL3Main.cpp>
     # Linux stubs for P2-P3 platform functions (P2-P3 - TheSuperHackers @build 13/02/2026 BenderAI Session 37)
     $<$<NOT:$<BOOL:${WIN32}>>:LinuxStubs.cpp>
+    # iOS MYSOREZ Setup launcher (language / game-data / online gate)
+    $<$<AND:$<NOT:$<BOOL:${WIN32}>>,$<BOOL:${APPLE}>>:iOSLauncher.cpp>
 )
 
 # RC files optional for MinGW builds
@@ -99,3 +101,6 @@ endif()
 if(MINGW AND COMMAND add_debug_strip_target)
     add_debug_strip_target(z_generals)
 endif()
+
+# iOS GeneralsOnline scaffolding (Phase 3)
+include(${CMAKE_SOURCE_DIR}/cmake/generals_online_ios.cmake)

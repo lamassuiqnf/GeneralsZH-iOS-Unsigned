@@ -458,6 +458,14 @@ AsciiString GetRegistryLanguage()
 		cached = TRUE;
 	}
 
+	// iOS / MYSOREZ launcher sets GX_LANGUAGE (english, arabic, …) before GameMain.
+	if (const char *gxLang = getenv("GX_LANGUAGE")) {
+		if (gxLang[0] != '\0') {
+			val = gxLang;
+			return val;
+		}
+	}
+
 	GetStringFromRegistry("", "Language", val);
 	return val;
 }
