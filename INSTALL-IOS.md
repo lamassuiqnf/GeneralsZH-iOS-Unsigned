@@ -1,11 +1,9 @@
 # Install Generals ZH on iPhone / iPad
 
-## Why it "crashes" on open
-
-Two common causes:
+## Why it used to "crash" on open
 
 1. **Installed without a proper re-sign** — iOS kills unsigned apps instantly. Use AltStore, SideStore, TrollStore, or Scarlet/Esign that **deep-signs** the app *and* every dylib in `Frameworks/`.
-2. **Empty `GameData` in the IPA** — the engine then looks for retail `.big` files inside the app bundle and dies. Engine-only builds must **not** include `GameData/`; put your game files in **Documents** instead.
+2. **Missing retail `*.big` files** — older builds died inside engine init. Current builds show a **"No Game Data"** dialog and exit cleanly until you copy your own Zero Hour archives into Documents.
 
 ## Install steps
 

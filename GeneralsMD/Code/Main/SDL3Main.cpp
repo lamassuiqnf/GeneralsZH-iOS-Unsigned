@@ -73,6 +73,53 @@ static CriticalSection critSec3;
 static CriticalSection critSec4;
 static CriticalSection critSec5;
 
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+// Zero Hour needs retail archives in the working directory (bundle GameData/ or
+// Documents). Without them GameEngine::init() crashes mid-INI load — surface a
+// clear message and exit cleanly instead.
+static bool iosHasRequiredGameData()
+{
+	static const char *const kMarkers[] = {
+		"INIZH.big", "INIZH.BIG", "inizh.big",
+		nullptr
+	};
+	for (const char *const *p = kMarkers; *p != nullptr; ++p) {
+		if (access(*p, R_OK) == 0) {
+			return true;
+		}
+	}
+	// Also accept a nested Steam-style layout some installs use.
+	static const char *const kNested[] = {
+		"ZH_Generals/INIZH.big", "Data/INIZH.big",
+		nullptr
+	};
+	for (const char *const *p = kNested; *p != nullptr; ++p) {
+		if (access(*p, R_OK) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void iosShowNoGameDataAndQuit()
+{
+	fprintf(stderr,
+		"ERROR: No game data found in working directory.\n"
+		"Copy retail Zero Hour *.big files into the app Documents folder "
+		"(Files app → On My iPhone → Generals ZH), then relaunch.\n");
+	SDL_ShowSimpleMessageBox(
+		SDL_MESSAGEBOX_INFORMATION,
+		"Generals ZH — No Game Data",
+		"No game data found.\n\n"
+		"This app is the engine only. Copy your own retail Zero Hour files "
+		"(*.big archives) into:\n\n"
+		"Files → On My iPhone/iPad → Generals ZH\n\n"
+		"Required at minimum: INIZH.big (plus base Generals *.big files).\n"
+		"Then open the app again.",
+		TheSDL3Window != nullptr ? TheSDL3Window : nullptr);
+}
+#endif
+
 // GLOBAL COMMAND LINE ARGUMENTS
 // TheSuperHackers @build felipebraz 13/02/2026
 // Store argc/argv from main() for use by CommandLine.cpp parseCommandLine() on Linux
@@ -519,6 +566,21 @@ int main(int argc, char* argv[])
 		fprintf(stderr, "INFO: SDL3 window created successfully\n");
 
 #if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+		// Prefer a visible window so the message box / empty state is not a black kill.
+		SDL_ShowWindow(TheSDL3Window);
+		if (!iosHasRequiredGameData()) {
+			char cwdBuf[1024] = {0};
+			if (getcwd(cwdBuf, sizeof(cwdBuf)) != nullptr) {
+				fprintf(stderr, "INFO: game-data check cwd=%s\n", cwdBuf);
+			}
+			iosShowNoGameDataAndQuit();
+			SDL_DestroyWindow(TheSDL3Window);
+			TheSDL3Window = nullptr;
+			ApplicationHWnd = nullptr;
+			SDL_Quit();
+			return 0;
+		}
+
 		// Match the game's internal resolution to the phone screen's aspect ratio.
 		// Without this the engine runs its 4:3 default inside the 19.5:9 display:
 		// pillarboxed picture and a skewed window->game coordinate mapping. Height
