@@ -6,12 +6,14 @@
 // Online-button handler to hand off to GeneralsOnline instead of the dead
 // GameSpy patch-check/DNS path. Not ported from upstream -- ours.
 
-// Returns true if a GeneralsOnline session was found (written by the Android
-// launcher's GeneralsOnlineActivity, generalsonline_session.txt) and the
-// connect flow was started -- caller should skip the legacy GameSpy path
-// entirely in that case. Returns false (does nothing) if there's no session
-// yet, or on any non-Android build.
+// Returns true if GeneralsOnline connect/login was started (saved session or
+// in-engine device-code login). Caller should skip the legacy GameSpy path.
+// On iOS the session file is Documents/generalsonline_session.txt; Android
+// uses the launcher marker under internal storage.
 bool TryStartGeneralsOnline();
+
+// Tear down a failed Online start and return the player to a usable main menu.
+void AbortGeneralsOnlineStart(bool authRejected, const char *curlError);
 
 // GeneralsX @bugfix Android port 13/09/2026 The GeneralsOnline auth API
 // replaced its three placeholder "reserved_N" fields with machine_guid /

@@ -191,22 +191,23 @@ static int autoUiScalePercent(SDL_Window *window)
 	const int shortSide = (ptW < ptH) ? ptW : ptH;
 	// Landscape height ≈ shortSide. Compact phones need the largest bump;
 	// large iPads are already close to desktop and only need a light bump.
+	// Keep phones below the MainMenu.wnd clamp so buttons/logo are not cut off.
 	if (shortSide <= 380) {
-		return 175; // iPhone SE / mini
+		return 155; // iPhone SE / mini
 	}
 	if (shortSide <= 430) {
-		return 160; // standard iPhones
+		return 145; // standard iPhones
 	}
 	if (shortSide <= 500) {
-		return 150; // Plus / Max / fold-ish
+		return 140; // Plus / Max / fold-ish
 	}
 	if (shortSide <= 750) {
-		return 135; // iPad mini / small tablet
+		return 130; // iPad mini / small tablet
 	}
 	if (shortSide <= 900) {
-		return 125; // standard iPad
+		return 120; // standard iPad
 	}
-	return 115; // iPad Pro 12.9-class
+	return 110; // iPad Pro 12.9-class
 }
 
 static int resolveUiScalePercent(SDL_Window *window)

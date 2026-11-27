@@ -55,6 +55,15 @@
 #include "WWDownload/Registry.h"
 #include "WWDownload/urlBuilder.h"
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+// GeneralsX @feature iOS 28/11/2026 GeneralsOnline replaces dead EA GameSpy
+// servers behind MainMenu Online (same approach as Android/MYSOREZ). Declared
+// here so Core does not need GeneralsMD GeneralsOnline include paths.
+#if defined(__ANDROID__) || (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+bool TryStartGeneralsOnline();
+#endif
 
 ///////////////////////////////////////////////////////////////////////////////////////
 
@@ -821,6 +830,21 @@ void StopAsyncDNSCheck()
 
 void StartPatchCheck()
 {
+#if defined(__ANDROID__) || (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+	// EA servserv.generals.ea.com has been shut down for years. Hand off to
+	// GeneralsOnline (playgenerals.online) when possible; otherwise explain
+	// instead of the legacy "unable to fetch a connection" GameSpy box.
+	if (TryStartGeneralsOnline())
+	{
+		return;
+	}
+	MessageBoxOk(TheGameText->fetch("GUI:CannotConnectToServservTitle"),
+		TheGameText->fetchOrSubstitute("GX:OnlineNeedsSignIn",
+			L"Online multiplayer uses GeneralsOnline (playgenerals.online), not the old EA servers. Sign in when prompted, then try Online again."),
+		noPatchBeforeOnlineCallback);
+	return;
+#endif
+
 	checkingForPatchBeforeGameSpy = TRUE;
 	cantConnectBeforeOnline = FALSE;
 	timeThroughOnline++;

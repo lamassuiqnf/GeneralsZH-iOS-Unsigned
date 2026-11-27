@@ -7,11 +7,15 @@
 - Launcher Online screen + Info.plist local-network usage string.
 - Policy documented: **no PC cross-play**.
 
-## Remaining for live lobby play
-- Cross-build GameNetworkingSockets for `iphoneos` arm64 into `deps/ios/GameNetworkingSockets`.
-- Compile full GeneralsOnline `.cpp` set (HTTP/curl + NextGenTransport) with iOS.
-- Wire ICE/STUN/TURN and lobby sign-in end-to-end.
+## Done (follow-up)
+- Compile GeneralsOnline HTTP/auth/lobby sources into iOS `z_gameengine`.
+- MainMenu Online → GeneralsOnline (skip dead EA GameSpy DNS).
+- Device-code login via Safari (`SDL_OpenURL`) + Documents session file.
 
-## Exit criteria (this milestone)
-- Sources + glue ship in IPA; launcher reports Online scaffolding; offline play works.
-- Live iOS↔iOS matchmaking requires GNS prebuild (`SAGE_IOS_GNS=ON`).
+## Remaining for live matches
+- Cross-build GameNetworkingSockets for `iphoneos` arm64 (`SAGE_IOS_GNS=ON`).
+- Wire ICE/STUN/TURN end-to-end for iOS↔iOS games.
+
+## Exit criteria
+- Online button reaches GeneralsOnline sign-in / lobby over HTTP+WS.
+- Live matches require GNS prebuild.

@@ -289,6 +289,7 @@ static const GXEnglishDefault s_gxEnglishDefaults[] =
 	{ "GX:FriendAccepted", L"%hs accepted your friend request." },
 	{ "GX:ForcedReady", L"All players have been forced to ready up." },
 	{ "GX:Connecting", L"Connecting..." },
+	{ "GX:OnlineNeedsSignIn", L"Online multiplayer uses GeneralsOnline (playgenerals.online), not the old EA servers. Sign in when prompted, then try Online again." },
 	{ "GX:GroupCleared", L"Group %d cleared" },
 	{ "GUI:CustomMission",     L"CUSTOM MISSION" },
 	{ "GX:ForceAttack",        L"Force Attack" },

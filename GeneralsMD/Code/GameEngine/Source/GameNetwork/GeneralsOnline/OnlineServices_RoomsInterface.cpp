@@ -22,6 +22,7 @@
 #include "GameNetwork/GeneralsOnline/NetworkMesh.h"
 #endif // GENERALS_ONLINE_ENABLE_P2P_TRANSPORT
 #include "GameNetwork/GeneralsOnline/HTTP/HTTPManager.h"
+#include "GameNetwork/GeneralsOnline/GeneralsOnline_AndroidGlue.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
 #include "GameNetwork/GameSpyOverlay.h"
 #include "Common/GameEngine.h"

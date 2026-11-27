@@ -109,16 +109,11 @@ namespace
 		{ "OptionsMenu.wnd",                1.0f, 1.0f, TRUE, { nullptr } },
 		{ "MessageBox.wnd",                 1.0f, 1.0f, TRUE, { nullptr } },
 		{ "DifficultySelect.wnd",           1.0f, 1.0f, TRUE, { nullptr } },
-		// At most 60% of the screen's width (x1.35): the side emblem grows into the room left of
-		// it -- at x1.5 it kept 40% of its size, at 52% (x1.18) the menu looked too small; the
-		// owner picked the middle.
-		// The main menu's buttons with the logo above them (scaled apart, the buttons grew into the
-		// logo), not the rest of its decoration: the clock and the download buttons stay where they
-		// are, and the faction emblems the single player menu shows along the bottom go when the
-		// grown menu reaches down over them (they overlapped its lower buttons, owner's photo).
-		{ "MainMenu.wnd",                   0.60f, 1.0f, TRUE,
+		// GeneralsX @tweak iOS 28/11/2026 Wider main-menu budget + lighter margin so phone/
+		// tablet UI scale does not clip logo/buttons into blue empty squares at the edges.
+		{ "MainMenu.wnd",                   0.72f, 1.0f, TRUE,
 			{ "WinFaction*", "WinGrowMarker", "GreenDot", "Clock", "ButtonGetMapPack",
-			  "ButtonGetUpdate", "ShellMenuScheme", nullptr }, nullptr, nullptr, "WinFaction", nullptr, nullptr, "WinGrowMarker", 0.06f },
+			  "ButtonGetUpdate", "ShellMenuScheme", nullptr }, nullptr, nullptr, "WinFaction", nullptr, nullptr, "WinGrowMarker", 0.03f },
 	};
 
 	const char *baseName( const char *path )

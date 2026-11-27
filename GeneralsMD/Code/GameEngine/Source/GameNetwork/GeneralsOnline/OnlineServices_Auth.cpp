@@ -15,6 +15,9 @@
 #include <wincred.h>
 #pragma comment(lib, "Crypt32.lib")
 #endif
+#if !defined(_WIN32)
+#include <SDL3/SDL.h>
+#endif
 #include "GameNetwork/GameSpyOverlay.h"
 
 #if defined(USE_TEST_ENV)
@@ -262,18 +265,15 @@ void NGMP_OnlineServices_AuthInterface::BeginLogin()
 
 #if defined(_WIN32) && (!defined(_DEBUG) || defined(USE_TEST_ENV) || defined(USE_DEBUG_ON_LIVE_SERVER))
 		ShellExecuteA(NULL, "open", strURI.c_str(), NULL, NULL, SW_SHOWNORMAL);
-#elif !defined(_WIN32)
-		// GeneralsX @bugfix Android port 10/07/2026 On Android the browser is
-		// already open and the login already in flight by the time the native
-		// engine ever calls BeginLogin -- the Android launcher (GeneralsOnlineActivity)
-		// owns code generation + browser launch + polling; the native engine
-		// picks up its finished session via the marker file it writes instead
-		// (see the Online-button wiring in MainMenuUtils.cpp). This ShellExecute
-		// path only matters on desktop builds where the game itself is the client.
+#elif defined(__APPLE__)
+		// GeneralsX @feature iOS 28/11/2026 Open GeneralsOnline device-code login in Safari.
+		SDL_OpenURL(strURI.c_str());
+#elif defined(__ANDROID__)
+		// Android launcher owns code generation + browser + polling; engine
+		// picks up the finished session from the marker file instead.
+#else
+		SDL_OpenURL(strURI.c_str());
 #endif
-			
-
-			
 	}
 }
 
@@ -308,9 +308,12 @@ void NGMP_OnlineServices_AuthInterface::DoReAuth()
 
 #if defined(_WIN32) && (!defined(_DEBUG) || defined(USE_TEST_ENV) || defined(USE_DEBUG_ON_LIVE_SERVER))
 	ShellExecuteA(NULL, "open", strURI.c_str(), NULL, NULL, SW_SHOWNORMAL);
-#elif !defined(_WIN32)
-	// GeneralsX @bugfix Android port 10/07/2026 see BeginLogin() above -- the
-	// Android launcher already owns the browser/code flow.
+#elif defined(__APPLE__)
+	SDL_OpenURL(strURI.c_str());
+#elif defined(__ANDROID__)
+	// Android launcher owns the browser/code flow.
+#else
+	SDL_OpenURL(strURI.c_str());
 #endif
 }
 
