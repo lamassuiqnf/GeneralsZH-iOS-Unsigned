@@ -173,20 +173,64 @@ if [[ -f "${ICON_SRC}" ]]; then
   echo "  icons added"
 fi
 
-# Stage fonts + default configs into Documents-friendly GameData (engine looks here)
-mkdir -p "${APP}/GameData/fonts"
-if [[ -d "${FONTS_SRC}" ]]; then
-  cp "${FONTS_SRC}"/*.ttf "${APP}/GameData/fonts/" 2>/dev/null || true
+# CRITICAL: do NOT create App.app/GameData unless real game archives are present.
+# SDL3Main.cpp treats an existing GameData/ dir as "assets-in-bundle" mode and
+# chdirs there. An empty/config-only GameData makes launch crash (no .big files).
+# Dev / engine-only IPAs must omit GameData so the engine uses Documents instead.
+# Sideload users copy retail files into the app's Documents via the Files app.
+if [[ -d "${GX_GAME_DATA:-}" ]] && compgen -G "${GX_GAME_DATA}/*.big" > /dev/null; then
+  echo "==> Bundling real game assets from ${GX_GAME_DATA}"
+  mkdir -p "${APP}/GameData/fonts"
+  rsync -a --exclude=".*" \
+    --exclude="*.dylib" --exclude="run.sh" --exclude="GeneralsXZH" \
+    --exclude="*.DLL" --exclude="*.dll" \
+    "${GX_GAME_DATA}/" "${APP}/GameData/"
+  if [[ -d "${FONTS_SRC}" ]]; then
+    cp "${FONTS_SRC}"/*.ttf "${APP}/GameData/fonts/" 2>/dev/null || true
+  fi
+  [[ -f "${CONFIG_SRC}/dxvk.conf" ]] && cp "${CONFIG_SRC}/dxvk.conf" "${APP}/GameData/dxvk.conf"
+  [[ -f "${CONFIG_SRC}/Options.ini" ]] && cp "${CONFIG_SRC}/Options.ini" "${APP}/GameData/DefaultOptions.ini"
+else
+  echo "==> Engine-only IPA (no GameData/) — Documents mode after install"
+  # Keep a copy of defaults next to the binary for reference; engine Documents
+  # mode reads Options from user-data / Files-copied tree, not from here.
+  mkdir -p "${APP}/Defaults"
+  [[ -f "${CONFIG_SRC}/dxvk.conf" ]] && cp "${CONFIG_SRC}/dxvk.conf" "${APP}/Defaults/dxvk.conf"
+  [[ -f "${CONFIG_SRC}/Options.ini" ]] && cp "${CONFIG_SRC}/Options.ini" "${APP}/Defaults/DefaultOptions.ini"
+  if [[ -d "${FONTS_SRC}" ]]; then
+    mkdir -p "${APP}/Defaults/fonts"
+    cp "${FONTS_SRC}"/*.ttf "${APP}/Defaults/fonts/" 2>/dev/null || true
+  fi
 fi
-# Also copy any fonts staged by the workflow into ios-staging under workspace
-if [[ -d "${ROOT}/ios-staging/fonts" ]]; then
-  cp "${ROOT}/ios-staging/fonts/"*.ttf "${APP}/GameData/fonts/" 2>/dev/null || true
-fi
-if [[ -f "${CONFIG_SRC}/dxvk.conf" ]]; then
-  cp "${CONFIG_SRC}/dxvk.conf" "${APP}/GameData/dxvk.conf"
-fi
-if [[ -f "${CONFIG_SRC}/Options.ini" ]]; then
-  cp "${CONFIG_SRC}/Options.ini" "${APP}/GameData/DefaultOptions.ini"
+
+# Ad-hoc sign so iOS has a Mach-O signature; sideload tools then re-sign with
+# your Apple ID. Completely unsigned binaries are killed at launch.
+ENT="${STAGE}/entitlements.plist"
+cat > "${ENT}" <<'ENT'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>get-task-allow</key>
+	<true/>
+</dict>
+</plist>
+ENT
+
+if command -v codesign >/dev/null 2>&1; then
+  echo "==> Ad-hoc codesign (required for iOS launch)"
+  for f in "${APP}/Frameworks/"*.dylib; do
+    [[ -f "$f" ]] && codesign --force --sign - --timestamp=none "$f"
+  done
+  if [[ -d "${APP}/Frameworks/MoltenVK.framework" ]]; then
+    codesign --force --sign - --timestamp=none "${APP}/Frameworks/MoltenVK.framework/MoltenVK" 2>/dev/null || true
+    codesign --force --sign - --timestamp=none "${APP}/Frameworks/MoltenVK.framework"
+  fi
+  codesign --force --sign - --timestamp=none --entitlements "${ENT}" "${APP}/GeneralsXZH"
+  codesign --force --sign - --timestamp=none --entitlements "${ENT}" "${APP}"
+  codesign -dv --verbose=2 "${APP}" 2>&1 | head -20 || true
+else
+  echo "WARNING: codesign not available — IPA will be fully unsigned"
 fi
 
 # Valid IPA layout: Payload/App.app at zip root
@@ -196,4 +240,9 @@ rm -f "${OUT_IPA}"
   zip -q -r --symlinks "${OUT_IPA}" Payload
 )
 echo "Wrote ${OUT_IPA} ($(du -h "${OUT_IPA}" | cut -f1))"
-unzip -l "${OUT_IPA}" | head -20
+unzip -l "${OUT_IPA}" | head -25
+if unzip -l "${OUT_IPA}" | grep -q 'Payload/GeneralsXZH.app/GameData/'; then
+  echo "NOTE: IPA includes GameData (full assets mode)"
+else
+  echo "NOTE: IPA has no GameData — after install, copy Zero Hour files into Documents"
+fi
