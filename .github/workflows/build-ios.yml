@@ -17,7 +17,7 @@ env:
 
 jobs:
   build-ios:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 180
     steps:
       - name: Checkout
@@ -61,8 +61,20 @@ jobs:
           unzip -q /tmp/vulkan.zip -d VulkanSDK/
           ls VulkanSDK/
 
-      - name: Select Xcode 16.2
-        run: sudo xcode-select -s /Applications/Xcode_16.2.app
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          for app in /Applications/Xcode_16.2.app /Applications/Xcode_16.3.app /Applications/Xcode_16.4.app /Applications/Xcode_16.app /Applications/Xcode.app; do
+            if [[ -d "$app" ]]; then
+              sudo xcode-select -s "$app"
+              echo "Selected $app"
+              xcodebuild -version
+              exit 0
+            fi
+          done
+          echo "Available Xcode apps:"
+          ls /Applications/Xcode*.app 2>/dev/null || true
+          exit 1
 
       - name: Install system deps
         run: |
