@@ -138,6 +138,32 @@ void GSMessageBoxYesNo(UnicodeString title, UnicodeString message, GameWinMsgBox
 }
 
 /**
+ * Cancel-only dialog used by GeneralsOnline device-code login.
+ */
+void GSMessageBoxCancel(UnicodeString title, UnicodeString message, GameWinMsgBoxFunc newCancelFunc)
+{
+	ClearGSMessageBoxes();
+	messageBoxWindow = MessageBoxCancel(title, message, messageBoxCancel);
+	okFunc = nullptr;
+	cancelFunc = newCancelFunc;
+}
+
+/**
+ * Status dialog with no interactive buttons (e.g. "Connecting...").
+ * Uses an Ok box that auto-raises; caller should ClearGSMessageBoxes when done.
+ */
+void GSMessageBoxNoButtons(UnicodeString title, UnicodeString message, Bool raise)
+{
+	ClearGSMessageBoxes();
+	messageBoxWindow = MessageBoxOk(title, message, nullptr);
+	okFunc = nullptr;
+	cancelFunc = nullptr;
+	if (raise) {
+		RaiseGSMessageBox();
+	}
+}
+
+/**
 	* If the screen transitions underneath the dialog box, we
 	* need to raise it to keep it visible.
 	*/

@@ -61,7 +61,7 @@ struct LauncherRootView: View {
                     }
 
                     Section {
-                        Text("© IPAFire 2026 — store shell NX2Apple. All rights reserved.")
+                        Text("© IPAFire 2026. All rights reserved.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }

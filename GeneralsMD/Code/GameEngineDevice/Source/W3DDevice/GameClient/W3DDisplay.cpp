@@ -43,6 +43,10 @@ static void drawFramerateBar();
 #else
 #include <unistd.h> // access() for file existence checks
 #include <SDL3/SDL.h> // For SDL_ShowWindow() on Linux
+#include <cstdlib>
+#endif
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
 #endif
 #include <time.h>
 #include <vector>
@@ -2159,6 +2163,38 @@ AGAIN:
 					y = getHeight()  - dY - 20 ;
 					m_copyrightDisplayString->draw(x, y, GameMakeColor(0,0,0,255), GameMakeColor(0,0,0,0),0,0);
 				}
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+				// GeneralsX @feature iOS 28/11/2026 IPAFire copyright watermark while playing.
+				{
+					static DisplayString *s_ipafireCc = nullptr;
+					if (!s_ipafireCc && TheDisplayStringManager) {
+						s_ipafireCc = TheDisplayStringManager->newDisplayString();
+						const char *cc = getenv("GX_STORE_COPYRIGHT");
+						UnicodeString u;
+						if (cc && cc[0]) {
+							u.translate(AsciiString(cc));
+						} else {
+							u = UnicodeString(L"\x00A9 IPAFire 2026");
+						}
+						s_ipafireCc->setText(u);
+						if (TheFontLibrary) {
+							GameFont *f = TheFontLibrary->getFont("Arial", 10, FALSE);
+							if (f) {
+								s_ipafireCc->setFont(f);
+							}
+						}
+					}
+					if (s_ipafireCc) {
+						Int dX = 0, dY = 0;
+						s_ipafireCc->getSize(&dX, &dY);
+						const Int x = 8;
+						const Int y = getHeight() - dY - 6;
+						s_ipafireCc->draw(x, y,
+							GameMakeColor(255, 255, 255, 140),
+							GameMakeColor(0, 0, 0, 90), 0, 0);
+					}
+				}
+#endif
 				// render letter box before debug display so debug info isn't hidden
 				renderLetterBox(now);
 

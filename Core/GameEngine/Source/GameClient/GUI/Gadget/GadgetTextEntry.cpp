@@ -100,11 +100,13 @@ WindowMsgHandledType GadgetTextEntryInput( GameWindow *window, UnsignedInt msg,
 			// --------------------------------------------------------------------
 			if ( ch == VK_RETURN )
 			{
-				// Done with this edit
-			 		TheWindowManager->winSendSystemMsg( window->winGetOwner(),
-			 																				GEM_EDIT_DONE,
-			 																				(WindowMsgData)window,
-			 																				0 );
+				// Done with this edit — hide soft keyboard so other login fields
+				// are reachable (iOS/Android Return / Done key).
+				TheWindowManager->winSendSystemMsg( window->winGetOwner(),
+																					GEM_EDIT_DONE,
+																					(WindowMsgData)window,
+																					0 );
+				TheWindowManager->winSetFocus( nullptr );
 				return MSG_HANDLED;
 			};
 
@@ -151,11 +153,11 @@ WindowMsgHandledType GadgetTextEntryInput( GameWindow *window, UnsignedInt msg,
 
 			switch( mData1 )
 			{
-				/*
 				// --------------------------------------------------------------------
 				case KEY_KPENTER:
 				case KEY_ENTER:
-					// Done with this edit
+					// GeneralsX @bugfix iOS 28/11/2026 Enter dismisses keyboard so other
+					// sign-in fields are not covered.
 					if( BitIsSet( mData2, KEY_STATE_DOWN ) )
 					{
 						if( e->receivedUnichar == FALSE )
@@ -165,13 +167,20 @@ WindowMsgHandledType GadgetTextEntryInput( GameWindow *window, UnsignedInt msg,
 																									(WindowMsgData)window,
 																									0 );
 						}
+						TheWindowManager->winSetFocus( nullptr );
 					}
+					return MSG_HANDLED;
 
-					break;
-				 */
 				// --------------------------------------------------------------------
-				// Don't process these keys
 				case KEY_ESC:
+					// Hide soft keyboard / leave the field without submitting.
+					if( BitIsSet( mData2, KEY_STATE_DOWN ) )
+					{
+						TheWindowManager->winSetFocus( nullptr );
+					}
+					return MSG_HANDLED;
+
+				// Don't process these keys
 				case KEY_PGUP:
 				case KEY_PGDN:
 				case KEY_HOME:

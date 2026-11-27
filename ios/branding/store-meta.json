@@ -1,12 +1,11 @@
 {
   "brand": "IPAFire",
-  "shell": "NX2Apple",
   "storeBanner": "top",
   "listingStatus": "hidden",
   "showOwnBanner": true,
   "showGlobalBanner": true,
   "displayName": "Generals ZH",
-  "copyright": "© IPAFire 2026 — store shell NX2Apple. All rights reserved.",
+  "copyright": "© IPAFire 2026. All rights reserved.",
   "noForeignStoreMarks": true,
   "embedded": true
 }

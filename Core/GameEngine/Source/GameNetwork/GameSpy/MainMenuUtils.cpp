@@ -48,6 +48,13 @@
 
 #include "GameNetwork/DownloadManager.h"
 #include "GameNetwork/GameSpy/BuddyThread.h"
+
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE) || defined(__ANDROID__)
+#include <SDL3/SDL.h>
+#endif
 #include "GameNetwork/GameSpy/MainMenuUtils.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
 #include "GameNetwork/GameSpy/PeerThread.h"
@@ -149,6 +156,15 @@ static void noPatchBeforeOnlineCallback()
 		startOnline();
 	}
 }
+
+#if defined(__ANDROID__) || (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+// GeneralsX @feature iOS 28/11/2026 Pressable GeneralsOnline Sign In / Sign Up link.
+static void openGeneralsOnlineSignInCallback()
+{
+	SDL_OpenURL("https://www.playgenerals.online/login/");
+	noPatchBeforeOnlineCallback();
+}
+#endif
 
 ///////////////////////////////////////////////////////////////////////////////////////
 
@@ -838,9 +854,14 @@ void StartPatchCheck()
 	{
 		return;
 	}
-	MessageBoxOk(TheGameText->fetch("GUI:CannotConnectToServservTitle"),
+	// OK opens the website (Sign In / Sign Up); Cancel just dismisses.
+	MessageBoxOkCancel(
+		TheGameText->fetchOrSubstitute("GX:OnlineSignInTitle", L"GeneralsOnline"),
 		TheGameText->fetchOrSubstitute("GX:OnlineNeedsSignIn",
-			L"Online multiplayer uses GeneralsOnline (playgenerals.online), not the old EA servers. Sign in when prompted, then try Online again."),
+			L"Online uses GeneralsOnline — not the old EA servers.\n\n"
+			L"Sign up or Sign in on the website (playgenerals.online), then return here and tap Online again.\n\n"
+			L"Tap OK to open the Sign In / Sign Up page."),
+		openGeneralsOnlineSignInCallback,
 		noPatchBeforeOnlineCallback);
 	return;
 #endif

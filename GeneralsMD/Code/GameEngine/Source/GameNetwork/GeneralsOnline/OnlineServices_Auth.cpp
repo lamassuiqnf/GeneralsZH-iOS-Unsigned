@@ -249,7 +249,14 @@ void NGMP_OnlineServices_AuthInterface::BeginLogin()
 #endif
 
 		ClearGSMessageBoxes();
-		GSMessageBoxCancel(TheGameText->fetch("GX:LoggingIn"), TheGameText->fetch("GX:ContinueInBrowser"), []()
+		GSMessageBoxCancel(
+			TheGameText->fetch("GX:LoggingIn"),
+			TheGameText->fetchOrSubstitute("GX:ContinueInBrowserDetail",
+				L"Finish Sign In or Sign Up in Safari.\n\n"
+				L"Create an account at playgenerals.online if you do not have one.\n\n"
+				L"This app will continue automatically after the website confirms login.\n\n"
+				L"Tap Cancel to abort."),
+			[]()
 			{
                 if (NGMP_OnlineServicesManager::GetInstance() != nullptr)
                 {
@@ -281,7 +288,14 @@ void NGMP_OnlineServices_AuthInterface::DoReAuth()
 {
 	NetworkLog(ELogVerbosity::LOG_RELEASE, "LOGIN: DoReAuth");
 	ClearGSMessageBoxes();
-    GSMessageBoxCancel(TheGameText->fetch("GX:LoggingIn"), TheGameText->fetch("GX:ContinueInBrowser"), []()
+    GSMessageBoxCancel(
+		TheGameText->fetch("GX:LoggingIn"),
+		TheGameText->fetchOrSubstitute("GX:ContinueInBrowserDetail",
+			L"Finish Sign In or Sign Up in Safari.\n\n"
+			L"Create an account at playgenerals.online if you do not have one.\n\n"
+			L"This app will continue automatically after the website confirms login.\n\n"
+			L"Tap Cancel to abort."),
+		[]()
         {
             if (NGMP_OnlineServicesManager::GetInstance() != nullptr)
             {

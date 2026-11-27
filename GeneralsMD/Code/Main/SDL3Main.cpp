@@ -108,7 +108,7 @@ static void iosShowNoGameDataDialog(SDL_Window *window)
 		"Copy retail Zero Hour *.big files into the app Documents folder "
 		"(Files app → On My iPhone → Generals ZH), then relaunch.\n");
 	const char *cc = getenv("GX_STORE_COPYRIGHT");
-	char body[900];
+	char body[1100];
 	snprintf(body, sizeof(body),
 		"No game data found.\n\n"
 		"This app is the engine only. Copy your own retail Zero Hour files "
@@ -116,13 +116,36 @@ static void iosShowNoGameDataDialog(SDL_Window *window)
 		"Files → On My iPhone/iPad → Generals ZH\n\n"
 		"Required at minimum: INIZH.big (plus base Generals *.big files).\n"
 		"Then open the app again.\n\n"
+		"Online: Sign up / Sign in at playgenerals.online (website account).\n\n"
 		"%s",
-		(cc && cc[0]) ? cc : "\xC2\xA9 IPAFire 2026 — store shell NX2Apple.");
-	SDL_ShowSimpleMessageBox(
+		(cc && cc[0]) ? cc : "\xC2\xA9 IPAFire 2026. All rights reserved.");
+
+	// Pressable link buttons (after copying data users can open sign-in).
+	const SDL_MessageBoxButtonData buttons[] = {
+		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "OK" },
+		{ 0, 1, "Sign In" },
+		{ 0, 2, "Sign Up" },
+	};
+	const SDL_MessageBoxData data = {
 		SDL_MESSAGEBOX_INFORMATION,
+		window,
 		"Generals ZH — No Game Data",
 		body,
-		window);
+		(int)(sizeof(buttons) / sizeof(buttons[0])),
+		buttons,
+		nullptr
+	};
+	int buttonId = 0;
+	if (SDL_ShowMessageBox(&data, &buttonId)) {
+		if (buttonId == 1) {
+			SDL_OpenURL("https://www.playgenerals.online/login/");
+		} else if (buttonId == 2) {
+			SDL_OpenURL("https://www.playgenerals.online/login/");
+		}
+	} else {
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,
+			"Generals ZH — No Game Data", body, window);
+	}
 }
 
 // Implemented in iOSLauncher.cpp — silent iOS boot (language / data / online).

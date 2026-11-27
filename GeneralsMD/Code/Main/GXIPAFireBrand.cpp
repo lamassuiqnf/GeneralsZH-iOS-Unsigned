@@ -24,7 +24,6 @@ namespace
 	// Split tokens so a naive single-string strip cannot wipe the whole mark.
 	static const char kA[] = "IPA";
 	static const char kB[] = "Fire";
-	static const char kShell[] = "NX2Apple";
 	static const char kYear[] = "2026";
 
 	static void brandName(char *out, size_t n)
@@ -36,8 +35,8 @@ namespace
 	{
 		char name[32];
 		brandName(name, sizeof(name));
-		snprintf(out, n, "\xC2\xA9 %s %s — store shell %s. All rights reserved.",
-			name, kYear, kShell);
+		// User-facing mark: IPAFire only (no NX2Apple / Shabakaty / foreign stores).
+		snprintf(out, n, "\xC2\xA9 %s %s. All rights reserved.", name, kYear);
 	}
 
 	// Minimal valid 1×1 PNG — stamp proves brand restore even if banner PNG deleted.
@@ -52,13 +51,12 @@ namespace
 	static const char kMetaJson[] =
 		"{\n"
 		"  \"brand\": \"IPAFire\",\n"
-		"  \"shell\": \"NX2Apple\",\n"
 		"  \"storeBanner\": \"top\",\n"
 		"  \"listingStatus\": \"hidden\",\n"
 		"  \"showOwnBanner\": true,\n"
 		"  \"showGlobalBanner\": true,\n"
 		"  \"displayName\": \"Generals ZH\",\n"
-		"  \"copyright\": \"\xC2\xA9 IPAFire 2026 — store shell NX2Apple. All rights reserved.\",\n"
+		"  \"copyright\": \"\xC2\xA9 IPAFire 2026. All rights reserved.\",\n"
 		"  \"noForeignStoreMarks\": true,\n"
 		"  \"embedded\": true\n"
 		"}\n";
@@ -124,14 +122,13 @@ void GXIPAFireBrand_Install(void)
 	copyrightLine(copy, sizeof(copy));
 
 	setenv("GX_STORE_BRAND", name, 1);
-	setenv("GX_STORE_SHELL", kShell, 1);
 	setenv("GX_STORE_LISTING", "hidden", 1);
 	setenv("GX_STORE_COPYRIGHT", copy, 1);
 	setenv("GX_STORE_SHOW_OWN_BANNER", "1", 1);
 	setenv("GX_STORE_SHOW_GLOBAL_BANNER", "1", 1);
 
 	// Always rewrite brand files from the binary so deleting Defaults/branding
-	// cannot strip IPAFire credit (Cinemana-Hub / NX2Apple pattern).
+	// cannot strip IPAFire credit (Cinemana-Hub style, IPAFire-only).
 	const char *base = SDL_GetBasePath();
 	if (base && base[0]) {
 		char dir[1024];

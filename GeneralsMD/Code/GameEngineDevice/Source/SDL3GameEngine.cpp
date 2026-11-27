@@ -675,6 +675,25 @@ void SDL3GameEngine::pollSDL3Events(void)
 				if (event.motion.which == SDL_TOUCH_MOUSEID) {
 					break;
 				}
+				// Tap outside an entry field → dismiss soft keyboard so other
+				// sign-in fields are not covered.
+				if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+					m_IsTextInputActive && TheWindowManager) {
+					GameWindow* focused = TheWindowManager->winGetFocus();
+					if (focused && BitIsSet(focused->winGetStyle(), GWS_ENTRY_FIELD)) {
+						Int fx = 0, fy = 0, fw = 0, fh = 0;
+						focused->winGetScreenPosition(&fx, &fy);
+						focused->winGetSize(&fw, &fh);
+						const Int mx = (Int)event.button.x;
+						const Int my = (Int)event.button.y;
+						if (mx < fx || my < fy || mx >= fx + fw || my >= fy + fh) {
+							TheWindowManager->winSetFocus(nullptr);
+							SDL_StopTextInput(m_SDLWindow);
+							m_IsTextInputActive = false;
+							m_TextInputFocusWindow = nullptr;
+						}
+					}
+				}
 #endif
 				// Fighter19 pattern: direct addSDLEvent() call with raw SDL_Event
 				// GeneralsX @refactor felipebraz 16/02/2026 Simplified event routing
@@ -691,6 +710,25 @@ void SDL3GameEngine::pollSDL3Events(void)
 			case SDL_EVENT_FINGER_MOTION:
 			case SDL_EVENT_FINGER_UP:
 			case SDL_EVENT_FINGER_CANCELED:
+				if (event.type == SDL_EVENT_FINGER_DOWN &&
+					m_IsTextInputActive && TheWindowManager && m_SDLWindow) {
+					GameWindow* focused = TheWindowManager->winGetFocus();
+					if (focused && BitIsSet(focused->winGetStyle(), GWS_ENTRY_FIELD)) {
+						Int fx = 0, fy = 0, fw = 0, fh = 0;
+						focused->winGetScreenPosition(&fx, &fy);
+						focused->winGetSize(&fw, &fh);
+						int winW = 0, winH = 0;
+						SDL_GetWindowSizeInPixels(m_SDLWindow, &winW, &winH);
+						const Int mx = (Int)(event.tfinger.x * (float)winW);
+						const Int my = (Int)(event.tfinger.y * (float)winH);
+						if (mx < fx || my < fy || mx >= fx + fw || my >= fy + fh) {
+							TheWindowManager->winSetFocus(nullptr);
+							SDL_StopTextInput(m_SDLWindow);
+							m_IsTextInputActive = false;
+							m_TextInputFocusWindow = nullptr;
+						}
+					}
+				}
 				if (TheMouse && m_SDLWindow) {
 					SDL3Mouse* mouse = dynamic_cast<SDL3Mouse*>(TheMouse);
 					if (mouse) {
@@ -736,6 +774,16 @@ void SDL3GameEngine::updateTextInputState(void)
 
 	if (wantsTextInput) {
 		if (!m_IsTextInputActive) {
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+			// Keep the focused field above the soft keyboard so other login
+			// requirements stay reachable; Return / Esc clear focus to hide it.
+			int winW = 0, winH = 0;
+			SDL_GetWindowSizeInPixels(m_SDLWindow, &winW, &winH);
+			if (winW > 0 && winH > 0) {
+				const SDL_Rect area = { 0, 0, winW, winH / 2 };
+				SDL_SetTextInputArea(m_SDLWindow, &area, 0);
+			}
+#endif
 			if (SDL_StartTextInput(m_SDLWindow)) {
 				m_IsTextInputActive = true;
 			}
