@@ -24,10 +24,11 @@ GeneralsOnline is enabled for iOS (HTTP ready). Full ICE mesh uses GameNetworkin
 ## Artifacts
 
 - `artifacts/GeneralsZH-iOS.ipa` (or CI `GeneralsZH-iOS-unsigned-<sha>`)
-- Branding assets: `Defaults/branding/` (IPAFire banner)
+- Branding assets: `Defaults/branding/` (IPAFire banner + COPYRIGHT.txt)
+- Hard copyright: compiled into `GeneralsXZH` (`GXIPAFireBrand.cpp`) and Info.plist — restored on every boot; no Shabakaty / foreign store marks
 
 ## IPAFire upload (Hidden + top banner)
 
 Dashboard: https://ipafire.com/employees-hub/iapps  
 
-Upload the IPA → set status **Hidden** → set **Iapp Banner Image** (or rely on **Banner for all apps**) → meta `showOwnBanner` / `showGlobalBanner` like other store apps.
+Upload the IPA → set status **Hidden** → set **Iapp Banner Image** (or rely on **Banner for all apps**) → meta `showOwnBanner` / `showGlobalBanner` like other store apps (Cinemana-Hub / NX2Apple pattern).

@@ -5,5 +5,8 @@
   "listingStatus": "hidden",
   "showOwnBanner": true,
   "showGlobalBanner": true,
-  "displayName": "Generals ZH"
+  "displayName": "Generals ZH",
+  "copyright": "© IPAFire 2026 — store shell NX2Apple. All rights reserved.",
+  "noForeignStoreMarks": true,
+  "embedded": true
 }

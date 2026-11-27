@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include "GXIPAFireBrand.h"
+
 extern "C" int GeneralsOnline_iOS_NetworkingReady(void) __attribute__((weak));
 extern "C" void GeneralsOnline_iOS_ApplyStunTurnHints(void) __attribute__((weak));
 
@@ -266,6 +268,9 @@ static void prepareOnline()
 // Returns true to continue into GameMain, false to quit (no Setup dialogs).
 bool iOSRunSetupLauncher(SDL_Window *window)
 {
+	// Bake IPAFire copyright into env + restore branding files from Mach-O.
+	GXIPAFireBrand_Install();
+
 	ensureLanguagePacksFromBundle();
 	applyDeviceDefaultLanguage();
 	applyGraphicsPrefs(window);

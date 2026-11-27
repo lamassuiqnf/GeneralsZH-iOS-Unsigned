@@ -107,15 +107,21 @@ static void iosShowNoGameDataDialog(SDL_Window *window)
 		"ERROR: No game data found in working directory.\n"
 		"Copy retail Zero Hour *.big files into the app Documents folder "
 		"(Files app → On My iPhone → Generals ZH), then relaunch.\n");
-	SDL_ShowSimpleMessageBox(
-		SDL_MESSAGEBOX_INFORMATION,
-		"Generals ZH — No Game Data",
+	const char *cc = getenv("GX_STORE_COPYRIGHT");
+	char body[900];
+	snprintf(body, sizeof(body),
 		"No game data found.\n\n"
 		"This app is the engine only. Copy your own retail Zero Hour files "
 		"(*.big archives) into:\n\n"
 		"Files → On My iPhone/iPad → Generals ZH\n\n"
 		"Required at minimum: INIZH.big (plus base Generals *.big files).\n"
-		"Then open the app again.",
+		"Then open the app again.\n\n"
+		"%s",
+		(cc && cc[0]) ? cc : "\xC2\xA9 IPAFire 2026 — store shell NX2Apple.");
+	SDL_ShowSimpleMessageBox(
+		SDL_MESSAGEBOX_INFORMATION,
+		"Generals ZH — No Game Data",
+		body,
 		window);
 }
 

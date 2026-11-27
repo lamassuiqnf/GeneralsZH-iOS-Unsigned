@@ -59,6 +59,12 @@ struct LauncherRootView: View {
                         Text("GeneralsOnline client is enabled for iOS (HTTP ready; GNS optional). Mobile↔mobile only.")
                             .font(.footnote)
                     }
+
+                    Section {
+                        Text("© IPAFire 2026 — store shell NX2Apple. All rights reserved.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .navigationBarHidden(true)

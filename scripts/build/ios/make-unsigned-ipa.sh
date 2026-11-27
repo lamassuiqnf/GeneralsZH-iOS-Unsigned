@@ -85,12 +85,24 @@ cat > "${APP}/Info.plist" <<EOF
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>Generals ZH</string>
+	<key>CFBundleGetInfoString</key>
+	<string>Generals ZH © IPAFire 2026 — NX2Apple store shell</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© IPAFire 2026 — store shell NX2Apple. All rights reserved. No foreign store marks.</string>
 	<key>GXStoreBrand</key>
 	<string>IPAFire</string>
 	<key>GXStoreShell</key>
 	<string>NX2Apple</string>
 	<key>GXStoreListing</key>
 	<string>hidden</string>
+	<key>GXStoreShowOwnBanner</key>
+	<true/>
+	<key>GXStoreShowGlobalBanner</key>
+	<true/>
+	<key>GXStoreCopyright</key>
+	<string>© IPAFire 2026 — store shell NX2Apple. All rights reserved.</string>
+	<key>GXStoreNoForeignMarks</key>
+	<true/>
 	<key>CFBundleExecutable</key>
 	<string>GeneralsXZH</string>
 	<key>CFBundleIdentifier</key>
@@ -104,7 +116,7 @@ cat > "${APP}/Info.plist" <<EOF
 	<key>CFBundleShortVersionString</key>
 	<string>1.04</string>
 	<key>CFBundleVersion</key>
-	<string>10</string>
+	<string>11</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
@@ -226,12 +238,20 @@ else
       fi
     done
   fi
-  # IPAFire / NX2Apple store branding (top banner); listing stays Hidden on store
-  if [[ -d "${ROOT}/ios/branding" ]]; then
-    echo "==> Bundling IPAFire branding"
-    mkdir -p "${APP}/Defaults/branding"
-    cp "${ROOT}/ios/branding/"* "${APP}/Defaults/branding/" 2>/dev/null || true
-  fi
+fi
+
+# IPAFire / NX2Apple store branding — always bundled (engine-only AND GameData IPAs).
+# Copyright is also compiled into GeneralsXZH (GXIPAFireBrand.cpp); these files are
+# restored from the binary on every boot so deleting them does not strip credit.
+# No Shabakaty / foreign store marks (Cinemana-Hub-style IPAFire-only).
+if [[ -d "${ROOT}/ios/branding" ]]; then
+  echo "==> Bundling IPAFire branding (hard copyright also in binary)"
+  mkdir -p "${APP}/Defaults/branding"
+  cp "${ROOT}/ios/branding/"* "${APP}/Defaults/branding/" 2>/dev/null || true
+  cat > "${APP}/Defaults/branding/COPYRIGHT.txt" <<'CCR'
+© IPAFire 2026 — store shell NX2Apple. All rights reserved.
+No Shabakaty or foreign store marks. Embedded in GeneralsXZH binary.
+CCR
 fi
 
 # Ad-hoc sign so iOS has a Mach-O signature; sideload tools then re-sign with
