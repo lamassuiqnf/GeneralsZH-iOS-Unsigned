@@ -41,6 +41,9 @@
 #include "wwmemlog.h"
 #include "dx8wrapper.h"
 #include "GXTrace.h"
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 #if defined(__ANDROID__)
 // GeneralsX @perf Android port 09/05/2026 - draw-category / UI-timing hooks
 #include "d3d8gles.h"
@@ -2962,7 +2965,7 @@ FontCharsClass::Store_Freetype_Char (WCHAR ch)
 	if ( y_offset < 0 ) y_offset = 0;
 
 	//
-	//	Copy FreeType bitmap to our buffer (convert 8-bit gray → 16-bit format)
+	//	Copy FreeType bitmap to our buffer (convert 8-bit gray ? 16-bit format)
 	//
 	// GeneralsX @bugfix Android port 14/07/2026 y_offset/x_offset are only
 	// clamped to >= 0 above, never to the buffer's actual reserved region

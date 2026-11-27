@@ -245,6 +245,7 @@ target_compile_definitions(corei_ww3d2 INTERFACE
 
 if (MSVC AND NOT IS_VS6_BUILD)
     target_link_libraries(corei_ww3d2 INTERFACE
+    corei_libraries_include
         comsuppw
     )
 endif()
@@ -262,6 +263,7 @@ if(UNIX)
 endif()
 
 target_link_libraries(corei_ww3d2 INTERFACE
+    corei_libraries_include
     core_browserengine
     core_wwlib
     core_wwmath
