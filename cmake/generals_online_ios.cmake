@@ -68,6 +68,9 @@ if(SAGE_IOS_GENERALS_ONLINE_FULL AND TARGET z_gameengine)
   target_compile_definitions(z_gameengine PUBLIC
     GENERALS_ONLINE
     SAGE_IOS_GENERALS_ONLINE_FULL=1
+    # 30 Hz GeneralsOnline client (matches GENERALS_ONLINE_CLIENT_ID gen_online_30hz).
+    GENERALS_ONLINE_HIGH_FPS_LIMIT=30
+    GENERALS_ONLINE_HIGH_FPS_FRAME_MULTIPLIER=1
   )
   # iOSGlue must not define TryStartGeneralsOnline when FULL provides it.
   target_compile_definitions(z_generals PRIVATE SAGE_IOS_GENERALS_ONLINE_FULL=1)
