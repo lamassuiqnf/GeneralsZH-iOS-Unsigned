@@ -357,6 +357,8 @@ PSPlayerStats::PSPlayerStats( const PSPlayerStats& other )
 	maxDesyncsInARow = other.maxDesyncsInARow;
 	lastLadderHost = other.lastLadderHost;
 	lastLadderPort = other.lastLadderPort;
+	elo_rating = other.elo_rating;
+	elo_num_matches = other.elo_num_matches;
 }
 
 //-------------------------------------------------------------------------
@@ -1107,6 +1109,8 @@ void PSPlayerStats::reset()
 	lastLadderPort = 0;
 	maxQMwinsInARow = 0;
 	QMwinsInARow = 0;
+	elo_rating = 0;
+	elo_num_matches = 0;
 }
 
 //-------------------------------------------------------------------------

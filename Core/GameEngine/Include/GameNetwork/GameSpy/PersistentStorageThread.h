@@ -94,6 +94,10 @@ public:
 	Int lastLadderPort;
 	std::string lastLadderHost;
 
+	// GeneralsX @feature iOS/Online 28/11/2026 GeneralsOnline Elo fields (HTTP stats).
+	Int elo_rating;
+	Int elo_num_matches;
+
 	void incorporate( const PSPlayerStats& other );
 };
 
