@@ -1,10 +1,9 @@
 # GeneralsOnline for iOS.
 # Full HTTP/auth/lobby client is compiled when SAGE_IOS_GENERALS_ONLINE_FULL=ON
-# (needs a green compile of the MYSOREZ GO sources). Default is glue + Online
-# button bypass of dead EA GameSpy DNS.
+# (device-code Safari login linked into lobby). Default ON for store parity.
 
 option(SAGE_IOS_GENERALS_ONLINE "Compile GeneralsOnline glue for iOS" ON)
-option(SAGE_IOS_GENERALS_ONLINE_FULL "Compile full GeneralsOnline HTTP/lobby client" OFF)
+option(SAGE_IOS_GENERALS_ONLINE_FULL "Compile full GeneralsOnline HTTP/lobby client" ON)
 option(SAGE_IOS_GNS "Link GameNetworkingSockets for iOS GeneralsOnline" OFF)
 
 if(NOT APPLE)
@@ -30,7 +29,7 @@ if(NOT TARGET z_generals)
   return()
 endif()
 
-# Lightweight Online handoff used by MainMenuUtils (no NGMP deps).
+# Lightweight Online handoff / OpenSignInURL (always).
 target_sources(z_generals PRIVATE
   "${_GO_SRC_DIR}/GeneralsOnline_iOSGlue.cpp"
 )
@@ -70,12 +69,21 @@ if(SAGE_IOS_GENERALS_ONLINE_FULL AND TARGET z_gameengine)
     GENERALS_ONLINE
     SAGE_IOS_GENERALS_ONLINE_FULL=1
   )
-  find_package(CURL QUIET)
-  if(CURL_FOUND)
-    target_link_libraries(z_gameengine PUBLIC CURL::libcurl)
-    target_compile_definitions(z_gameengine PUBLIC SAGE_IOS_ONLINE_CURL=1)
+  # iOSGlue must not define TryStartGeneralsOnline when FULL provides it.
+  target_compile_definitions(z_generals PRIVATE SAGE_IOS_GENERALS_ONLINE_FULL=1)
+
+  find_package(CURL CONFIG REQUIRED)
+  target_link_libraries(z_gameengine PUBLIC CURL::libcurl)
+  target_compile_definitions(z_gameengine PUBLIC SAGE_IOS_ONLINE_CURL=1)
+
+  # Auth + MainMenu Help/Online open Safari via SDL_OpenURL.
+  if(TARGET SDL3::SDL3)
+    target_link_libraries(z_gameengine PUBLIC SDL3::SDL3)
+  elseif(TARGET SDL3::SDL3-shared)
+    target_link_libraries(z_gameengine PUBLIC SDL3::SDL3-shared)
   endif()
-  message(STATUS "GeneralsOnline iOS: FULL client ON")
+
+  message(STATUS "GeneralsOnline iOS: FULL client ON (curl + device-code login)")
 else()
   message(STATUS "GeneralsOnline iOS: glue + EA-DNS bypass (FULL client OFF)")
 endif()

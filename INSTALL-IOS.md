@@ -19,7 +19,19 @@ Arabic and other packs are in `Defaults/languages/` and copy to `Documents/data/
 
 ## Online
 
-GeneralsOnline is enabled for iOS (HTTP ready). Full ICE mesh uses GameNetworkingSockets when linked (`SAGE_IOS_GNS`). Mobile↔mobile only — no PC cross-play.
+GeneralsOnline **FULL** client: Main Menu → Online opens Safari device-code login at playgenerals.online (Sign In / Sign Up on the website), then returns into the game lobby. Full ICE mesh uses GameNetworkingSockets when linked (`SAGE_IOS_GNS`). Mobile↔mobile only — no PC cross-play.
+
+## Intro movies
+
+Copy retail `Data/Movies` (EALogo / Sizzle `.bik` or remuxed `.mp4`) into Documents with your `*.big` files. Missing movies skip gracefully.
+
+## Languages
+
+Credits = IPAFire Help / payments. Get Update = cycle language (english, arabic, brazilian, chinese, french, german, indonesian, interslavic, korean, persian, polish, russian, spanish, ukrainian). Restart after changing language for full text reload.
+
+## Graphics
+
+Options → Detail LOD is live on iOS. Resolution is locked to the device native size.
 
 ## Artifacts
 

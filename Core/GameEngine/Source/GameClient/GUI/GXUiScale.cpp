@@ -105,15 +105,15 @@ namespace
 		{ "QuitMessageBox.wnd",             1.0f, 1.0f, TRUE, { nullptr } },
 		{ "QuitNoSave.wnd",                 1.0f, 1.0f, TRUE, { nullptr } },
 		{ "PopupSaveLoad.wnd",              1.0f, 1.0f, TRUE, { nullptr } },
-		// Shell and both.
-		{ "OptionsMenu.wnd",                1.0f, 1.0f, TRUE, { nullptr } },
-		{ "MessageBox.wnd",                 1.0f, 1.0f, TRUE, { nullptr } },
+		// Shell and both — keep options/dialogs inside safe margins on phones.
+		{ "OptionsMenu.wnd",                0.92f, 0.94f, TRUE, { nullptr }, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.04f },
+		{ "MessageBox.wnd",                 0.90f, 0.90f, TRUE, { nullptr }, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.05f },
 		{ "DifficultySelect.wnd",           1.0f, 1.0f, TRUE, { nullptr } },
-		// GeneralsX @tweak iOS 28/11/2026 Wider main-menu budget + lighter margin so phone/
-		// tablet UI scale does not clip logo/buttons into blue empty squares at the edges.
-		{ "MainMenu.wnd",                   0.72f, 1.0f, TRUE,
+		// GeneralsX @tweak iOS 28/11/2026 Keep main-menu chrome inside the safe area so
+		// edge labels/buttons are not clipped on phones and tablets.
+		{ "MainMenu.wnd",                   0.68f, 0.96f, TRUE,
 			{ "WinFaction*", "WinGrowMarker", "GreenDot", "Clock", "ButtonGetMapPack",
-			  "ButtonGetUpdate", "ShellMenuScheme", nullptr }, nullptr, nullptr, "WinFaction", nullptr, nullptr, "WinGrowMarker", 0.03f },
+			  "ButtonGetUpdate", "ShellMenuScheme", nullptr }, nullptr, nullptr, "WinFaction", nullptr, nullptr, "WinGrowMarker", 0.04f },
 	};
 
 	const char *baseName( const char *path )

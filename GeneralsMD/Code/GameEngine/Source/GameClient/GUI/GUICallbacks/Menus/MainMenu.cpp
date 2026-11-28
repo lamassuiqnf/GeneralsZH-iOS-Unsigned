@@ -30,6 +30,17 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+#include <SDL3/SDL.h>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <fstream>
+#endif
+
 #include "gamespy/ghttp/ghttp.h"
 
 #include "Lib/BaseType.h"
@@ -1444,6 +1455,22 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 
 			else if( control == buttonCredits )
 			{
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+				// IPAFire Help / copyright / payments (from store cpanel; no gateway secrets).
+				UnicodeString title = TheGameText->fetchOrSubstitute("GX:IPAFireHelp", L"IPAFire Help");
+				UnicodeString body = TheGameText->fetchOrSubstitute("GX:IPAFireHelpBody",
+					L"\x00A9 IPAFire 2026. All rights reserved.\n\n"
+					L"Support: Telegram @hmdev | ahmrdfff@gmail.com | ipafire.com\n\n"
+					L"Payments: SuperQi 7114471415 | ZainCash/AsiaPay/FastPay 07716739870\n"
+					L"Binance 885232716 | OKX 568549160921015598\n"
+					L"USDT TRC20 TH3ceyge6Q7hq4BaFGu716C7unNkuxwEaV\n"
+					L"USDT BEP20 0x09b93c36ddcb089733cafd0f62c7bed4b664e627\n"
+					L"iBAN IQ75FIQB001117981410001\n\n"
+					L"OK = Telegram support. Cancel = open ipafire.com");
+				MessageBoxOkCancel(title, body,
+					[]() { SDL_OpenURL("https://t.me/hmdev"); },
+					[]() { SDL_OpenURL("https://ipafire.com"); });
+#else
 				if(dontAllowTransitions)
 					break;
 				dontAllowTransitions = TRUE;
@@ -1451,6 +1478,7 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 				TheShell->push("Menus/CreditsMenu.wnd" );
 				dropDownWindows[DROPDOWN_MAIN]->winHide(FALSE);
 				TheTransitionHandler->reverse("MainMenuDefaultMenu");
+#endif
 			}
 			else if( controlID == buttonMultiPlayerID)
 			{
@@ -1580,8 +1608,41 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			}
 			else if( controlID == getUpdateID )
 			{
-#ifdef SAGE_UPDATE_CHECK
-				// GeneralsX @feature BenderAI 21/04/2026 Open GitHub releases page instead of legacy GameSpy patch download
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+				// Cycle game text language (all packs bundled like Android).
+				static const char *kLangs[] = {
+					"english", "arabic", "brazilian", "chinese", "french", "german",
+					"indonesian", "interslavic", "korean", "persian", "polish",
+					"russian", "spanish", "ukrainian", nullptr
+				};
+				const char *cur = getenv("GX_LANGUAGE");
+				int idx = 0;
+				if (cur && *cur) {
+					for (int i = 0; kLangs[i]; ++i) {
+						if (strcmp(cur, kLangs[i]) == 0) {
+							idx = i;
+							break;
+						}
+					}
+				}
+				idx = (idx + 1) % (int)(sizeof(kLangs) / sizeof(kLangs[0]) - 1);
+				setenv("GX_LANGUAGE", kLangs[idx], 1);
+				setenv("GENERALSX_TEXT_LANGUAGE", kLangs[idx], 1);
+				const char *home = getenv("HOME");
+				if (home && *home) {
+					std::string path = std::string(home) + "/Documents/gx-launcher.ini";
+					std::ofstream out(path, std::ios::trunc);
+					if (out) {
+						out << "language=" << kLangs[idx] << "\n";
+					}
+				}
+				UnicodeString title = TheGameText->fetchOrSubstitute("GX:LanguageTitle", L"Language");
+				UnicodeString body;
+				AsciiString msg;
+				msg.format("Language set to: %s\n\nRestart the app for full game text to reload.", kLangs[idx]);
+				body.translate(msg);
+				MessageBoxOk(title, body, nullptr);
+#elif defined(SAGE_UPDATE_CHECK)
 				SDL_OpenURL("https://github.com/fbraz3/GeneralsX/releases");
 #else
 				StartDownloadingPatches();

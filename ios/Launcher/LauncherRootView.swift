@@ -51,8 +51,19 @@ struct LauncherRootView: View {
                         Picker("Game text", selection: $language) {
                             Text("English").tag("english")
                             Text("العربية").tag("arabic")
+                            Text("Português").tag("brazilian")
+                            Text("中文").tag("chinese")
+                            Text("Français").tag("french")
+                            Text("Deutsch").tag("german")
+                            Text("Indonesia").tag("indonesian")
+                            Text("Interslavic").tag("interslavic")
+                            Text("한국어").tag("korean")
+                            Text("فارسی").tag("persian")
+                            Text("Polski").tag("polish")
+                            Text("Русский").tag("russian")
+                            Text("Español").tag("spanish")
+                            Text("Українська").tag("ukrainian")
                         }
-                        .pickerStyle(.segmented)
                     }
 
                     Section("Online") {
@@ -79,5 +90,6 @@ struct LauncherRootView: View {
             try? "language=\(language)\n".write(to: ini, atomically: true, encoding: .utf8)
         }
         setenv("GX_LANGUAGE", language, 1)
+        setenv("GENERALSX_TEXT_LANGUAGE", language, 1)
     }
 }

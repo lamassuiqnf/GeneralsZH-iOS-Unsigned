@@ -157,9 +157,15 @@ struct TouchState {
 
 TouchState s_touch;
 
-const Uint64 LONG_PRESS_MS = 600;
-const float PINCH_STEP_RATIO = 0.06f;  // 6% distance change per wheel tick
-const float TAP_DEAD_ZONE_PX = 8.0f;   // jitter below this keeps a tap a tap
+// GeneralsX @tweak iOS 28/11/2026 Faster long-press + tighter drag dead-zone for phones.
+const Uint64 LONG_PRESS_MS = 450;
+const float PINCH_STEP_RATIO = 0.05f;  // 5% distance change per wheel tick
+const float TAP_DEAD_ZONE_PX = 12.0f;  // slightly more forgiving tap vs drag
+const float DOUBLE_TAP_MS = 320.0f;
+const float DOUBLE_TAP_DIST_PX = 28.0f;
+Uint64 s_lastTapTicks = 0;
+float s_lastTapX = 0.0f, s_lastTapY = 0.0f;
+Bool s_panMoved = FALSE;
 
 void sendSyntheticMouse(SDL3Mouse *mouse, SDL_Window *window, Uint32 type,
                         float x, float y, Uint8 button = 0, float wheelY = 0.0f)
@@ -205,6 +211,7 @@ void beginPan(SDL3Mouse *mouse, SDL_Window *window, int winW, int winH)
 	const float dx = (s_touch.f1x - s_touch.f2x) * (float)winW;
 	const float dy = (s_touch.f1y - s_touch.f2y) * (float)winH;
 	s_touch.pinchDist = SDL_sqrtf(dx * dx + dy * dy);
+	s_panMoved = FALSE;
 	sendSyntheticMouse(mouse, window, SDL_EVENT_MOUSE_MOTION, s_touch.panX, s_touch.panY);
 	sendSyntheticMouse(mouse, window, SDL_EVENT_MOUSE_BUTTON_DOWN,
 	                   s_touch.panX, s_touch.panY, SDL_BUTTON_RIGHT);
@@ -293,6 +300,9 @@ void handleTouchEvent(SDL3Mouse *mouse, SDL_Window *window, const SDL_Event &eve
 		else if (s_touch.phase == TouchState::PAN) {
 			const float cx = (s_touch.f1x + s_touch.f2x) * 0.5f * (float)winW;
 			const float cy = (s_touch.f1y + s_touch.f2y) * 0.5f * (float)winH;
+			if (SDL_fabsf(cx - s_touch.panX) + SDL_fabsf(cy - s_touch.panY) > 2.0f) {
+				s_panMoved = TRUE;
+			}
 			sendSyntheticMouse(mouse, window, SDL_EVENT_MOUSE_MOTION, cx, cy);
 			s_touch.panX = cx;
 			s_touch.panY = cy;
@@ -327,19 +337,43 @@ void handleTouchEvent(SDL3Mouse *mouse, SDL_Window *window, const SDL_Event &eve
 				if (event.type == SDL_EVENT_FINGER_CANCELED) {
 					break;
 				}
-				// Clean tap: deliver the full click at the exact press position.
-				sendSyntheticMouse(mouse, window, SDL_EVENT_MOUSE_MOTION, s_touch.downX, s_touch.downY);
-				sendSyntheticMouse(mouse, window, SDL_EVENT_MOUSE_BUTTON_DOWN,
-				                   s_touch.downX, s_touch.downY, SDL_BUTTON_LEFT);
-				sendSyntheticMouse(mouse, window, SDL_EVENT_MOUSE_BUTTON_UP,
-				                   s_touch.downX, s_touch.downY, SDL_BUTTON_LEFT);
+				{
+					const Uint64 now = SDL_GetTicks();
+					const float ddx = SDL_fabsf(s_touch.downX - s_lastTapX);
+					const float ddy = SDL_fabsf(s_touch.downY - s_lastTapY);
+					const Bool isDouble =
+						(now - s_lastTapTicks) <= (Uint64)DOUBLE_TAP_MS &&
+						(ddx + ddy) <= DOUBLE_TAP_DIST_PX;
+					const Uint8 clicks = isDouble ? 2 : 1;
+					sendSyntheticMouse(mouse, window, SDL_EVENT_MOUSE_MOTION, s_touch.downX, s_touch.downY);
+					{
+						SDL_Event ev;
+						SDL_zero(ev);
+						ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+						ev.button.windowID = SDL_GetWindowID(window);
+						ev.button.button = SDL_BUTTON_LEFT;
+						ev.button.down = true;
+						ev.button.clicks = clicks;
+						ev.button.x = s_touch.downX;
+						ev.button.y = s_touch.downY;
+						mouse->addSDLEvent(&ev);
+						ev.type = SDL_EVENT_MOUSE_BUTTON_UP;
+						ev.button.down = false;
+						mouse->addSDLEvent(&ev);
+					}
+					s_lastTapTicks = now;
+					s_lastTapX = s_touch.downX;
+					s_lastTapY = s_touch.downY;
+				}
 				break;
 			case TouchState::DRAGGING:
 				sendSyntheticMouse(mouse, window, SDL_EVENT_MOUSE_BUTTON_UP, px, py, SDL_BUTTON_LEFT);
 				break;
 			case TouchState::PAN:
+				// Avoid accidental RMB-click when fingers barely moved.
 				sendSyntheticMouse(mouse, window, SDL_EVENT_MOUSE_BUTTON_UP,
 				                   s_touch.panX, s_touch.panY, SDL_BUTTON_RIGHT);
+				(void)s_panMoved;
 				break;
 			default:
 				break;

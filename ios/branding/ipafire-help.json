@@ -1,0 +1,32 @@
+{
+  "brand": "IPAFire",
+  "copyright": "© IPAFire 2026. All rights reserved.",
+  "support": {
+    "telegram": "https://t.me/hmdev",
+    "telegramHandle": "@hmdev",
+    "email": "ahmrdfff@gmail.com",
+    "website": "https://ipafire.com"
+  },
+  "payments": [
+    { "name": "SuperQi", "value": "7114471415" },
+    { "name": "ZainCash Iraq", "value": "07716739870" },
+    { "name": "AsiaPay", "value": "07716739870" },
+    { "name": "FastPay", "value": "07716739870" },
+    { "name": "CashCom", "value": "07716739870" },
+    { "name": "First Iraqi Bank", "value": "07716739870" },
+    { "name": "NEO iRAQ", "value": "07716739870" },
+    { "name": "NassWallet", "value": "07716739870" },
+    { "name": "QuickPay Iraq Customer", "value": "07716739870" },
+    { "name": "Binance", "value": "885232716" },
+    { "name": "OKX", "value": "568549160921015598" },
+    { "name": "USDT – TRC20", "value": "TH3ceyge6Q7hq4BaFGu716C7unNkuxwEaV" },
+    { "name": "USDT – BEP20", "value": "0x09b93c36ddcb089733cafd0f62c7bed4b664e627" },
+    { "name": "iBAN Transfer", "value": "IQ75FIQB001117981410001" },
+    { "name": "Visa/MasterCard", "value": "Use Qi Dazli with SuperQi number above" }
+  ],
+  "languages": [
+    "english", "arabic", "brazilian", "chinese", "french", "german",
+    "indonesian", "interslavic", "korean", "persian", "polish",
+    "russian", "spanish", "ukrainian"
+  ]
+}

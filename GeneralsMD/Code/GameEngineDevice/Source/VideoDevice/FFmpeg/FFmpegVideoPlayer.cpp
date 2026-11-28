@@ -78,8 +78,9 @@ extern "C" {
 //         Defines                                                         
 //----------------------------------------------------------------------------
 #define VIDEO_LANG_PATH_FORMAT "Data/%s/Movies/%s.%s"
-#define VIDEO_PATH	"Data\\Movies"
+#define VIDEO_PATH	"Data/Movies"
 #define VIDEO_EXT		"bik"
+// GeneralsX @bugfix iOS 28/11/2026 Also try modern containers; Android ships converted intros.
 
 
 //----------------------------------------------------------------------------
@@ -242,38 +243,54 @@ VideoStreamInterface*	FFmpegVideoPlayer::open( AsciiString movieTitle )
 	VideoStreamInterface*	stream = NULL;
 
 	const Video* pVideo = getVideo(movieTitle);
-	if (pVideo) {
-		DEBUG_LOG(("FFmpegVideoPlayer::createStream() - About to open bink file\n"));
-		
-		if (TheGlobalData->m_modDir.isNotEmpty())
-		{
-			char filePath[ _MAX_PATH ];
-			sprintf( filePath, "%s%s\\%s.%s", TheGlobalData->m_modDir.str(), VIDEO_PATH, pVideo->m_filename.str(), VIDEO_EXT );
-			File* file =  TheFileSystem->openFile(filePath);
-            DEBUG_ASSERTLOG(!file, ("opened bink file %s\n", filePath));
-            if (file)
-            {
-                return createStream( file );
-            }
-		}
-
-		char localizedFilePath[ _MAX_PATH ];
-		sprintf( localizedFilePath, VIDEO_LANG_PATH_FORMAT, GetRegistryLanguage().str(), pVideo->m_filename.str(), VIDEO_EXT );
-        File* file =  TheFileSystem->openFile(localizedFilePath);
-		DEBUG_ASSERTLOG(!file, ("opened localized bink file %s\n", localizedFilePath));
-		if (!file)
-		{
-			char filePath[ _MAX_PATH ];
-			sprintf( filePath, "%s\\%s.%s", VIDEO_PATH, pVideo->m_filename.str(), VIDEO_EXT );
-			file = TheFileSystem->openFile(filePath);
-			DEBUG_ASSERTLOG(!file, ("opened bink file %s\n", filePath));
-		}
-
-		DEBUG_LOG(("FFmpegVideoPlayer::createStream() - About to create stream\n"));
-        stream = createStream( file );
+	if (!pVideo) {
+		return NULL;
 	}
 
-	return stream;	
+	// Prefer portable separators; try Bink then common remux extensions (Android/iOS).
+	static const char *kExts[] = { "bik", "vp6", "mp4", "webm", "avi", nullptr };
+	const char *lang = GetRegistryLanguage().str();
+	const char *name = pVideo->m_filename.str();
+
+	auto tryOpen = [](const char *path) -> File* {
+		File *f = TheFileSystem->openFile(path);
+		if (f) {
+			DEBUG_LOG(("FFmpegVideoPlayer: opened %s\n", path));
+		}
+		return f;
+	};
+
+	File *file = nullptr;
+	for (const char *const *ext = kExts; *ext && !file; ++ext) {
+		char path[_MAX_PATH];
+		if (TheGlobalData->m_modDir.isNotEmpty()) {
+			snprintf(path, sizeof(path), "%s%s/%s.%s",
+				TheGlobalData->m_modDir.str(), VIDEO_PATH, name, *ext);
+			file = tryOpen(path);
+			if (file) {
+				break;
+			}
+		}
+		snprintf(path, sizeof(path), VIDEO_LANG_PATH_FORMAT, lang, name, *ext);
+		file = tryOpen(path);
+		if (file) {
+			break;
+		}
+		snprintf(path, sizeof(path), "%s/%s.%s", VIDEO_PATH, name, *ext);
+		file = tryOpen(path);
+	}
+
+	if (!file) {
+		fprintf(stderr,
+			"INFO: intro/movie '%s' not found under Data/Movies "
+			"(copy retail Movies with *.big files)\n",
+			name);
+		fflush(stderr);
+		return NULL;
+	}
+
+	stream = createStream(file);
+	return stream;
 }
 
 //============================================================================

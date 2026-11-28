@@ -270,6 +270,8 @@
                 "RTS_BUILD_CORE_TOOLS": "OFF",
                 "RTS_BUILD_ZEROHOUR_TOOLS": "OFF",
                 "RTS_BUILD_ZEROHOUR_EXTRAS": "OFF",
+                "SAGE_IOS_GENERALS_ONLINE": "ON",
+                "SAGE_IOS_GENERALS_ONLINE_FULL": "ON",
                 "Vulkan_INCLUDE_DIR": "$env{VULKAN_SDK}/include",
                 "Vulkan_LIBRARY": "$env{VULKAN_SDK}/lib/MoltenVK.xcframework/ios-arm64/libMoltenVK.a",
                 "Vulkan_MoltenVK_LIBRARY": "$env{VULKAN_SDK}/lib/MoltenVK.xcframework/ios-arm64/libMoltenVK.a",

@@ -164,19 +164,52 @@ static void ensureLanguagePacksFromBundle()
 
 static void applyDeviceDefaultLanguage()
 {
+	std::string chosen;
 	const char *existing = getenv("GX_LANGUAGE");
 	if (existing && *existing) {
+		chosen = existing;
+	} else {
+		chosen = readIniKey("language");
+		if (chosen.empty()) {
+			const char *lang = getenv("LANG");
+			chosen = (lang && strncmp(lang, "ar", 2) == 0) ? "arabic" : "english";
+			writeIniKey("language", chosen.c_str());
+		}
+		setenv("GX_LANGUAGE", chosen.c_str(), 1);
+	}
+	// GameText prefers GENERALSX_TEXT_LANGUAGE for .str / CSF packs.
+	setenv("GENERALSX_TEXT_LANGUAGE", chosen.c_str(), 1);
+}
+
+static void ensureIntroMoviesReady()
+{
+	// Keep EA logo + sizzle enabled; FFmpeg skips gracefully if files are absent.
+	unsetenv("GX_NO_INTRO");
+	setenv("GX_PLAY_INTRO", "1", 1);
+	const std::string docs = documentsPath();
+	if (docs.empty()) {
 		return;
 	}
-	const std::string pref = readIniKey("language");
-	if (!pref.empty()) {
-		setenv("GX_LANGUAGE", pref.c_str(), 1);
-		return;
+	const char *candidates[] = {
+		"/Data/Movies",
+		"/Movies",
+		"/GameData/Data/Movies",
+		nullptr
+	};
+	bool found = false;
+	for (const char *const *c = candidates; *c; ++c) {
+		const std::string dir = docs + *c;
+		if (access(dir.c_str(), R_OK) == 0) {
+			found = true;
+			fprintf(stderr, "INFO: intro Movies folder present: %s\n", dir.c_str());
+			break;
+		}
 	}
-	const char *lang = getenv("LANG");
-	const char *chosen = (lang && strncmp(lang, "ar", 2) == 0) ? "arabic" : "english";
-	setenv("GX_LANGUAGE", chosen, 1);
-	writeIniKey("language", chosen);
+	if (!found) {
+		fprintf(stderr,
+			"INFO: no Data/Movies yet — copy retail EALogo/Sizzle with *.big files "
+			"for the launch intro (same as Android)\n");
+	}
 }
 
 // GX_UI_SCALE is percent (101–300). Pick a tap-friendly size from the window's
@@ -194,22 +227,23 @@ static int autoUiScalePercent(SDL_Window *window)
 	// Landscape height ≈ shortSide. Compact phones need the largest bump;
 	// large iPads are already close to desktop and only need a light bump.
 	// Keep phones below the MainMenu.wnd clamp so buttons/logo are not cut off.
+	// Softened ~10–15% vs earlier defaults so scaled labels stay inside safe edges.
 	if (shortSide <= 380) {
-		return 155; // iPhone SE / mini
+		return 140; // iPhone SE / mini
 	}
 	if (shortSide <= 430) {
-		return 145; // standard iPhones
+		return 130; // standard iPhones
 	}
 	if (shortSide <= 500) {
-		return 140; // Plus / Max / fold-ish
+		return 125; // Plus / Max / fold-ish
 	}
 	if (shortSide <= 750) {
-		return 130; // iPad mini / small tablet
+		return 118; // iPad mini / small tablet
 	}
 	if (shortSide <= 900) {
-		return 120; // standard iPad
+		return 112; // standard iPad
 	}
-	return 110; // iPad Pro 12.9-class
+	return 108; // iPad Pro 12.9-class
 }
 
 static int resolveUiScalePercent(SDL_Window *window)
@@ -273,6 +307,7 @@ bool iOSRunSetupLauncher(SDL_Window *window)
 
 	ensureLanguagePacksFromBundle();
 	applyDeviceDefaultLanguage();
+	ensureIntroMoviesReady();
 	applyGraphicsPrefs(window);
 	prepareOnline();
 

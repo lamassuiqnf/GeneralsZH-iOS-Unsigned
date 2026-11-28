@@ -87,6 +87,18 @@ namespace
 		writeFile(path, copy, strlen(copy));
 		snprintf(path, sizeof(path), "%s/ipafire-stamp.png", dir);
 		writeFile(path, kStampPng, sizeof(kStampPng));
+		snprintf(path, sizeof(path), "%s/HELP.txt", dir);
+		writeFile(path, GXIPAFireBrand_HelpBody(), strlen(GXIPAFireBrand_HelpBody()));
+		snprintf(path, sizeof(path), "%s/ipafire-help.json", dir);
+		static const char kHelpJson[] =
+			"{\n"
+			"  \"brand\": \"IPAFire\",\n"
+			"  \"copyright\": \"\xC2\xA9 IPAFire 2026. All rights reserved.\",\n"
+			"  \"telegram\": \"https://t.me/hmdev\",\n"
+			"  \"email\": \"ahmrdfff@gmail.com\",\n"
+			"  \"website\": \"https://ipafire.com\"\n"
+			"}\n";
+		writeFile(path, kHelpJson, sizeof(kHelpJson) - 1);
 		snprintf(path, sizeof(path), "%s/BANNER_REQUIRED.txt", dir);
 		static const char note[] =
 			"IPAFire top banner (ipafire-banner.png) is required for store listing.\n"
@@ -112,6 +124,35 @@ const char *GXIPAFireBrand_Copyright(void)
 		copyrightLine(s, sizeof(s));
 	}
 	return s;
+}
+
+const char *GXIPAFireBrand_HelpBody(void)
+{
+	return
+		"\xC2\xA9 IPAFire 2026. All rights reserved.\n\n"
+		"Support:\n"
+		"  Telegram: @hmdev\n"
+		"  Email: ahmrdfff@gmail.com\n"
+		"  Web: https://ipafire.com\n\n"
+		"Payments (manual):\n"
+		"  SuperQi: 7114471415\n"
+		"  ZainCash / AsiaPay / FastPay / CashCom / FIB / NEO / NassWallet / QuickPay: 07716739870\n"
+		"  Binance: 885232716\n"
+		"  OKX: 568549160921015598\n"
+		"  USDT TRC20: TH3ceyge6Q7hq4BaFGu716C7unNkuxwEaV\n"
+		"  USDT BEP20: 0x09b93c36ddcb089733cafd0f62c7bed4b664e627\n"
+		"  iBAN: IQ75FIQB001117981410001\n"
+		"  Cards: use Qi Dazli with SuperQi number\n";
+}
+
+const char *GXIPAFireBrand_SupportTelegramURL(void)
+{
+	return "https://t.me/hmdev";
+}
+
+const char *GXIPAFireBrand_WebsiteURL(void)
+{
+	return "https://ipafire.com";
 }
 
 void GXIPAFireBrand_Install(void)

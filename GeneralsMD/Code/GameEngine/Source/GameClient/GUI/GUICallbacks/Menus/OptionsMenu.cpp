@@ -30,6 +30,10 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 #include "gamespy/ghttp/ghttp.h"
 
 #include "Common/AudioAffect.h"
@@ -1237,6 +1241,13 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	}
 
 	GadgetComboBoxSetSelectedPos( comboBoxResolution, selectedResIndex );
+
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+	// iOS uses the device native resolution via SDL; Detail/LOD still apply.
+	if (comboBoxResolution) {
+		comboBoxResolution->winEnable(FALSE);
+	}
+#endif
 
 	// set the display detail
 	// TheSuperHackers @tweak xezon 24/09/2025 The Detail Combo Box now has the same value order as StaticGameLODLevel for simplicity.
