@@ -11,12 +11,19 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <SDL3/SDL.h>
 
 #if defined(SAGE_IOS_GNS) && SAGE_IOS_GNS
 #define GX_IOS_GNS_LINKED 1
 #else
 #define GX_IOS_GNS_LINKED 0
 #endif
+
+// Used by MainMenuUtils Online dialog (OK → open Sign In / Sign Up page).
+void GeneralsOnline_OpenSignInURL(void)
+{
+	SDL_OpenURL("https://www.playgenerals.online/login/");
+}
 
 #if defined(SAGE_IOS_GENERALS_ONLINE_FULL) && SAGE_IOS_GENERALS_ONLINE_FULL
 // Full client provides the real TryStartGeneralsOnline in GeneralsOnline_AndroidGlue.cpp.

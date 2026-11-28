@@ -52,8 +52,9 @@
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
-#if (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE) || defined(__ANDROID__)
-#include <SDL3/SDL.h>
+#if defined(__ANDROID__) || (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+// Implemented in platform GeneralsOnline glue (avoids SDL headers in Core).
+void GeneralsOnline_OpenSignInURL(void) __attribute__((weak));
 #endif
 #include "GameNetwork/GameSpy/MainMenuUtils.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
@@ -161,7 +162,9 @@ static void noPatchBeforeOnlineCallback()
 // GeneralsX @feature iOS 28/11/2026 Pressable GeneralsOnline Sign In / Sign Up link.
 static void openGeneralsOnlineSignInCallback()
 {
-	SDL_OpenURL("https://www.playgenerals.online/login/");
+	if (GeneralsOnline_OpenSignInURL) {
+		GeneralsOnline_OpenSignInURL();
+	}
 	noPatchBeforeOnlineCallback();
 }
 #endif
