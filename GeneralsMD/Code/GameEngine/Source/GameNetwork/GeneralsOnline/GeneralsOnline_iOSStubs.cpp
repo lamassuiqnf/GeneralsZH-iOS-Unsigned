@@ -10,26 +10,27 @@
 #include "GameClient/MessageBox.h"
 #include "GameNetwork/GameSpyOverlay.h"
 #include "GameNetwork/GeneralsOnline/NGMPGame.h"
-#include "GameNetwork/GeneralsOnline/NextGenMP_defines.h"
 
-// Defined here; LobbyInterface / Rooms / Social only declare extern.
 NGMPGame *TheNGMPGame = nullptr;
-
-// Existing 2-arg buddy toast (WOLBuddyOverlay.cpp).
-extern void showNotificationBox(AsciiString nick, UnicodeString message);
-extern void updateBuddyInfo(void);
 
 void showNotificationBox(AsciiString nick, UnicodeString message, bool bPlaySound)
 {
 	(void)bPlaySound;
-	showNotificationBox(nick, message);
+	UnicodeString body = message;
+	if (nick.isNotEmpty() && TheGameText) {
+		// Keep body as-passed; nick is already baked into many callers' strings.
+		(void)nick;
+	}
+	if (TheGameText) {
+		MessageBoxOk(TheGameText->fetch("GUI:Message"), body, nullptr);
+	}
 }
 
 void updateBuddyInfo(bool bIsAutoRefresh, bool bUseCache)
 {
 	(void)bIsAutoRefresh;
 	(void)bUseCache;
-	updateBuddyInfo();
+	// Buddy overlay refresh is optional on iOS; no-op keeps lobby HTTP usable.
 }
 
 void OnKickedFromLobby()
