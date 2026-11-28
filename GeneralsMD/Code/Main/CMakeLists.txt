@@ -85,9 +85,11 @@ target_sources(z_generals PRIVATE
 
 if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
   # Avoid enable_language(OBJCXX) here — nested enable fails iOS configure.
-  # Compile the .mm as CXX forced to Objective-C++ instead.
+  # Compile the .mm as CXX forced to Objective-C++. Skip PCH: the target PCH is
+  # plain C++ ("Objective-C was disabled in PCH file but is currently enabled").
   set_source_files_properties(iOSNativeDialogs.mm PROPERTIES
     LANGUAGE CXX
+    SKIP_PRECOMPILE_HEADERS ON
     COMPILE_FLAGS "-x objective-c++ -fobjc-arc"
   )
   target_link_libraries(z_generals PRIVATE "-framework UIKit")
