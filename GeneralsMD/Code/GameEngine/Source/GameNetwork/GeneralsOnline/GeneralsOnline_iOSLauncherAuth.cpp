@@ -309,31 +309,45 @@ namespace
 		return true;
 	}
 
-	void ShowBox(SDL_Window *window, const char *title, const char *body)
+	// UIKit dialogs live in z_generals (iOSNativeDialogs.mm); resolved at final link.
+	extern "C" void GX_iOS_Alert(const char *title, const char *message);
+	extern "C" int GX_iOS_ActionButtons(const char *title, const char *message,
+		const char *const *buttons, int buttonCount, const char *cancelLabel);
+
+	void ShowBox(SDL_Window * /*window*/, const char *title, const char *body)
 	{
-		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, body, window);
+		SDL_Delay(300);
+		GX_iOS_Alert(title, body);
 	}
 
-	int ShowButtons(SDL_Window *window, const char *title, const char *body,
+	int ShowButtons(SDL_Window * /*window*/, const char *title, const char *body,
 		const char *b0, const char *b1 = nullptr, const char *b2 = nullptr)
 	{
-		SDL_MessageBoxButtonData buttons[3];
+		const char *buttons[3];
 		int n = 0;
-		buttons[n++] = { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, b0 };
-		if (b1) {
-			buttons[n++] = { 0, 1, b1 };
+		if (b0) buttons[n++] = b0;
+		if (b1) buttons[n++] = b1;
+		if (b2) buttons[n++] = b2;
+		SDL_Delay(300);
+		// Last button is treated as Cancel in older call sites — map Cancel separately.
+		if (n >= 2 && b1 && (strcmp(b1, "Cancel") == 0 || (b2 && strcmp(b2, "Cancel") == 0))) {
+			const char *positive[2];
+			int pn = 0;
+			positive[pn++] = b0;
+			const char *cancel = "Cancel";
+			if (b2 && strcmp(b2, "Cancel") == 0) {
+				positive[pn++] = b1;
+				cancel = b2;
+			} else {
+				cancel = b1;
+			}
+			const int id = GX_iOS_ActionButtons(title, body, positive, pn, cancel);
+			if (id < 0) {
+				return (b2 && strcmp(b2, "Cancel") == 0) ? 2 : 1;
+			}
+			return id;
 		}
-		if (b2) {
-			buttons[n++] = { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 2, b2 };
-		}
-		const SDL_MessageBoxData data = {
-			SDL_MESSAGEBOX_INFORMATION, window, title, body, n, buttons, nullptr
-		};
-		int id = 0;
-		if (!SDL_ShowMessageBox(&data, &id)) {
-			return -1;
-		}
-		return id;
+		return GX_iOS_ActionButtons(title, body, buttons, n, "Cancel");
 	}
 }
 

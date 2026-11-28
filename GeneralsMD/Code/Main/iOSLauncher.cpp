@@ -1,7 +1,8 @@
 /*
 ** iOS setup launcher — Android SetupActivity parity (pre-game).
-** Tabs via SDL message boxes: Home / Online / Language / Graphics / Help,
-** then Launch Game into GameMain when retail data is present.
+** UIKit dialogs (iOSNativeDialogs.mm) for all Setup UI — nested SDL_ShowMessageBox
+** crashed on iOS (especially language pickers). Language uses one single-choice
+** list like MYSOREZ AlertDialog.setSingleChoiceItems.
 */
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include "GXIPAFireBrand.h"
+#include "iOSNativeDialogs.h"
 #include "GameNetwork/GeneralsOnline/GeneralsOnline_iOSLauncherAuth.h"
 
 extern "C" int GeneralsOnline_iOS_NetworkingReady(void) __attribute__((weak));
@@ -174,23 +176,31 @@ static const char *kGameLangTokens[] = {
 	"russian", "spanish", "ukrainian", nullptr
 };
 
-static const char *langDisplayAscii(const char *token)
+/** Native display names (UIKit lists — Unicode is safe here, unlike SDL buttons). */
+static const char *langDisplayName(const char *token)
 {
 	if (!token || !*token) return "English";
-	if (strcmp(token, "arabic") == 0) return "Arabic";
-	if (strcmp(token, "brazilian") == 0) return "Portuguese (BR)";
-	if (strcmp(token, "chinese") == 0) return "Chinese";
-	if (strcmp(token, "french") == 0) return "French";
-	if (strcmp(token, "german") == 0) return "German";
-	if (strcmp(token, "indonesian") == 0) return "Indonesian";
-	if (strcmp(token, "interslavic") == 0) return "Interslavic";
-	if (strcmp(token, "korean") == 0) return "Korean";
-	if (strcmp(token, "persian") == 0) return "Persian";
-	if (strcmp(token, "polish") == 0) return "Polish";
-	if (strcmp(token, "russian") == 0) return "Russian";
-	if (strcmp(token, "spanish") == 0) return "Spanish";
-	if (strcmp(token, "ukrainian") == 0) return "Ukrainian";
-	return "English";
+	if (strcmp(token, "arabic") == 0) return "العربية (Arabic)";
+	if (strcmp(token, "brazilian") == 0) return "Português (BR)";
+	if (strcmp(token, "chinese") == 0) return "中文 (Chinese)";
+	if (strcmp(token, "french") == 0) return "Français (French)";
+	if (strcmp(token, "german") == 0) return "Deutsch (German)";
+	if (strcmp(token, "indonesian") == 0) return "Bahasa Indonesia";
+	if (strcmp(token, "interslavic") == 0) return "Medžuslovjansky";
+	if (strcmp(token, "korean") == 0) return "한국어 (Korean)";
+	if (strcmp(token, "persian") == 0) return "فارسی (Persian)";
+	if (strcmp(token, "polish") == 0) return "Polski (Polish)";
+	if (strcmp(token, "russian") == 0) return "Русский (Russian)";
+	if (strcmp(token, "spanish") == 0) return "Español (Spanish)";
+	if (strcmp(token, "ukrainian") == 0) return "Українська (Ukrainian)";
+	if (strcmp(token, "english") == 0) return "English";
+	return token;
+}
+
+static void settleUI()
+{
+	// Let UIKit finish dismissing the previous controller before presenting again.
+	SDL_Delay(350);
 }
 
 static std::string gameLanguageCfgPath()
@@ -396,37 +406,34 @@ static void prepareOnline()
 		ready, GeneralsOnline_iOS_HasSession());
 }
 
-static int showMenu(SDL_Window *window, const char *title, const char *body,
+static int showMenu(SDL_Window * /*window*/, const char *title, const char *body,
 	const char *b0, const char *b1 = nullptr, const char *b2 = nullptr,
 	const char *b3 = nullptr, const char *b4 = nullptr)
 {
-	SDL_MessageBoxButtonData buttons[5];
+	const char *buttons[5];
 	int n = 0;
-	buttons[n++] = { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, b0 };
-	if (b1) buttons[n++] = { 0, 1, b1 };
-	if (b2) buttons[n++] = { 0, 2, b2 };
-	if (b3) buttons[n++] = { 0, 3, b3 };
-	if (b4) buttons[n++] = { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 4, b4 };
-	const SDL_MessageBoxData data = {
-		SDL_MESSAGEBOX_INFORMATION, window, title, body, n, buttons, nullptr
-	};
-	int id = 0;
-	if (!SDL_ShowMessageBox(&data, &id)) {
-		return -1;
-	}
-	return id;
+	if (b0) buttons[n++] = b0;
+	if (b1) buttons[n++] = b1;
+	if (b2) buttons[n++] = b2;
+	if (b3) buttons[n++] = b3;
+	if (b4) buttons[n++] = b4;
+	settleUI();
+	return GX_iOS_ActionButtons(title, body, buttons, n, "Cancel");
 }
 
 static void showHelp(SDL_Window *window)
 {
-	const int id = showMenu(window, "Help — IPAFire",
-		"© IPAFire 2026. All rights reserved.\n\n"
-		"Support: Telegram @hmdev · ahmrdfff@gmail.com\n"
+	(void)window;
+	settleUI();
+	const char *buttons[] = { "Open Site", "Open Telegram" };
+	const int id = GX_iOS_ActionButtons("Help - IPAFire",
+		"IPAFire 2026. All rights reserved.\n\n"
+		"Support: Telegram @hmdev / ahmrdfff@gmail.com\n"
 		"Site: https://ipafire.com\n\n"
-		"Copy retail Zero Hour *.big files into Files → On My iPhone → Generals ZH\n"
+		"Copy retail Zero Hour *.big files into Files -> On My iPhone -> Generals ZH\n"
 		"(need INIZH.big). Optional: Data/Movies for EA intro.\n\n"
 		"Online: Sign In / Sign Up from this Setup launcher first.",
-		"Open Site", "Open Telegram", "Back");
+		buttons, 2, "Back");
 	if (id == 0) {
 		SDL_OpenURL("https://ipafire.com");
 	} else if (id == 1) {
@@ -434,89 +441,72 @@ static void showHelp(SDL_Window *window)
 	}
 }
 
-// ASCII-only button labels — non-ASCII SDL_MessageBox buttons crash on iOS.
-static const char *pickLanguageToken(SDL_Window *window, const char *title, const char *current)
+/** One UIKit list — Android/MYSOREZ single-choice language dialog. */
+static const char *pickLanguageToken(const char *title, const char *subtitle, const char *current)
 {
-	char body[700];
-	snprintf(body, sizeof(body),
-		"%s\n\nCurrent: %s\n\n"
-		"Button labels are English (ASCII) to avoid an iOS dialog crash.\n"
-		"The chosen pack still applies fully.",
-		title, langDisplayAscii(current));
-	const int id = showMenu(window, title, body,
-		"English", "Arabic", "More...", "Back");
-	if (id == 0) return "english";
-	if (id == 1) return "arabic";
-	if (id != 2) return nullptr;
-
-	const int id2 = showMenu(window, title,
-		"Choose a language:",
-		"French", "German", "Spanish", "Russian", "Chinese");
-	switch (id2) {
-	case 0: return "french";
-	case 1: return "german";
-	case 2: return "spanish";
-	case 3: return "russian";
-	case 4: return "chinese";
-	default: break;
+	static const char *labels[16];
+	int count = 0;
+	int selected = 0;
+	for (int i = 0; kGameLangTokens[i]; ++i) {
+		labels[count] = langDisplayName(kGameLangTokens[i]);
+		if (current && strcmp(current, kGameLangTokens[i]) == 0) {
+			selected = count;
+		}
+		++count;
 	}
-
-	const int id3 = showMenu(window, title,
-		"Choose a language:",
-		"Portuguese", "Korean", "Persian", "Polish", "Ukrainian");
-	switch (id3) {
-	case 0: return "brazilian";
-	case 1: return "korean";
-	case 2: return "persian";
-	case 3: return "polish";
-	case 4: return "ukrainian";
-	default: break;
+	settleUI();
+	const int pick = GX_iOS_PickList(title, subtitle, labels, count, selected);
+	if (pick < 0 || pick >= count) {
+		return nullptr;
 	}
-
-	const int id4 = showMenu(window, title,
-		"Choose a language:",
-		"Indonesian", "Interslavic", "Back");
-	if (id4 == 0) return "indonesian";
-	if (id4 == 1) return "interslavic";
-	return nullptr;
+	return kGameLangTokens[pick];
 }
 
 static void showLanguagePicker(SDL_Window *window)
 {
-	char body[800];
+	(void)window;
+	char body[900];
 	snprintf(body, sizeof(body),
-		"Android / MYSOREZ parity — two separate settings:\n\n"
+		"Same as Android / MYSOREZ Setup:\n\n"
 		"Menu / popup language: %s\n"
 		"Game text language: %s\n\n"
-		"Menu language affects Setup dialogs.\n"
-		"Game text affects in-game UI strings (restart after change).",
-		langDisplayAscii(readIniKey("menu_language", "english").c_str()),
-		langDisplayAscii(readIniKey("game_text", "english").c_str()));
-	const int id = showMenu(window, L("lang_title"), body,
-		"Menu language", "Game text", "Back");
+		"Menu language = Setup dialogs.\n"
+		"Game text = in-game UI strings (takes effect on next Launch).",
+		langDisplayName(readIniKey("menu_language", "english").c_str()),
+		langDisplayName(readIniKey("game_text", "english").c_str()));
+
+	settleUI();
+	const char *choiceButtons[] = { "Menu / popup language", "Game text language" };
+	const int id = GX_iOS_ActionButtons(L("lang_title"), body, choiceButtons, 2, "Back");
 	if (id == 0) {
-		const char *pick = pickLanguageToken(window, L("menu_lang"),
+		const char *pick = pickLanguageToken(
+			"Menu / popup language",
+			"Language for Setup screens and launcher popups.",
 			readIniKey("menu_language", "english").c_str());
 		if (pick) {
 			applyMenuLanguage(pick);
-			char msg[256];
-			snprintf(msg, sizeof(msg), "Menu / popup language set to %s.", langDisplayAscii(pick));
-			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, L("lang_title"), msg, window);
+			char msg[384];
+			snprintf(msg, sizeof(msg), "Menu / popup language set to:\n%s", langDisplayName(pick));
+			settleUI();
+			GX_iOS_Alert(L("lang_title"), msg);
 		}
 	} else if (id == 1) {
-		const char *pick = pickLanguageToken(window, L("game_lang"),
+		const char *pick = pickLanguageToken(
+			"Game text language",
+			"In-game string tables (generals.str / CSF packs).\n"
+			"Launch Game again after changing so text reloads.",
 			readIniKey("game_text", "english").c_str());
 		if (pick) {
 			applyGameTextLanguage(pick);
-			char msg[320];
+			char msg[448];
 			snprintf(msg, sizeof(msg),
-				"Game text language set to %s.\n\n"
-				"Launch Game (or restart) so string tables reload.",
-				langDisplayAscii(pick));
-			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, L("lang_title"), msg, window);
+				"Game text language set to:\n%s\n\n"
+				"Tap Launch Game (or restart) so string tables reload.",
+				langDisplayName(pick));
+			settleUI();
+			GX_iOS_Alert(L("lang_title"), msg);
 		}
 	}
-	(void)kGameLangTokens;
 }
 
 static void showGraphicsPicker(SDL_Window *window)
@@ -524,11 +514,12 @@ static void showGraphicsPicker(SDL_Window *window)
 	char body[512];
 	snprintf(body, sizeof(body),
 		"Sim rate: %s Hz\nUI scale: %s%%\n\n"
-		"Match Android Graphics / Interface prefs written to gx-launcher.ini.",
+		"Matches Android Graphics / Interface prefs (gx-launcher.ini).",
 		readIniKey("sim_rate", "30").c_str(),
 		readIniKey("ui_scale", "130").c_str());
-	const int id = showMenu(window, "Graphics / Interface", body,
-		"30 Hz", "60 Hz", "UI Auto", "UI Larger", "Back");
+	const char *buttons[] = { "30 Hz", "60 Hz", "UI Auto", "UI Larger" };
+	settleUI();
+	const int id = GX_iOS_ActionButtons("Graphics / Interface", body, buttons, 4, "Back");
 	if (id == 0) {
 		writeIniKey("sim_rate", "30");
 		setenv("GX_SIM_RATE", "30", 1);
@@ -544,7 +535,9 @@ static void showGraphicsPicker(SDL_Window *window)
 		writeIniKey("ui_scale", "150");
 		setenv("GX_UI_SCALE", "150", 1);
 	}
-	applyGraphicsPrefs(window);
+	if (id >= 0) {
+		applyGraphicsPrefs(window);
+	}
 }
 
 static void showOnlineMenu(SDL_Window *window)
@@ -557,14 +550,16 @@ static void showOnlineMenu(SDL_Window *window)
 			"Sign In / Sign Up happen here — same as the Android launcher.\n"
 			"Then Launch Game and tap Online in the main menu.",
 			GeneralsOnline_iOS_SessionDisplayName());
-		const int id = showMenu(window, "GeneralsOnline Account", body,
-			"OK", "Sign Out", "Sign In Again");
-		if (id == 1) {
+		settleUI();
+		const char *buttons[] = { "Sign Out", "Sign In Again" };
+		const int id = GX_iOS_ActionButtons("GeneralsOnline Account", body, buttons, 2, "OK");
+		if (id == 0) {
 			GeneralsOnline_iOS_SignOut();
-			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "GeneralsOnline",
-				"Signed out.", window);
-		} else if (id == 2) {
+			settleUI();
+			GX_iOS_Alert("GeneralsOnline", "Signed out.");
+		} else if (id == 1) {
 			GeneralsOnline_iOS_SignOut();
+			settleUI();
 			GeneralsOnline_iOS_RunDeviceCodeLogin(window);
 		}
 	} else {
@@ -572,9 +567,11 @@ static void showOnlineMenu(SDL_Window *window)
 			"Not signed in.\n\n"
 			"Sign In or Sign Up on the website (device code in Safari),\n"
 			"then return here. This matches the Android Online Account flow.");
-		const int id = showMenu(window, "GeneralsOnline Account", body,
-			"Sign In / Sign Up", "Back");
+		settleUI();
+		const char *buttons[] = { "Sign In / Sign Up" };
+		const int id = GX_iOS_ActionButtons("GeneralsOnline Account", body, buttons, 1, "Back");
 		if (id == 0) {
+			settleUI();
 			GeneralsOnline_iOS_RunDeviceCodeLogin(window);
 		}
 	}
@@ -582,14 +579,15 @@ static void showOnlineMenu(SDL_Window *window)
 
 static void showDataHelp(SDL_Window *window)
 {
-	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Game Data",
+	(void)window;
+	settleUI();
+	GX_iOS_Alert("Game Data",
 		"This app is the engine only.\n\n"
 		"Copy your retail Zero Hour *.big files into:\n"
-		"Files → On My iPhone/iPad → Generals ZH\n\n"
+		"Files -> On My iPhone/iPad -> Generals ZH\n\n"
 		"Required: INIZH.big (+ base Generals archives).\n"
 		"Optional: Data/Movies for EA logo / sizzle intro.\n\n"
-		"© IPAFire 2026",
-		window);
+		"IPAFire 2026");
 }
 
 // Returns true to continue into GameMain, false to quit.
@@ -605,7 +603,7 @@ bool iOSRunSetupLauncher(SDL_Window *window)
 	SDL_ShowWindow(window);
 
 	for (;;) {
-		char home[1100];
+		char home[1600];
 		const char *cc = getenv("GX_STORE_COPYRIGHT");
 		snprintf(home, sizeof(home),
 			"Generals ZH Setup (Android-style)\n\n"
@@ -613,19 +611,22 @@ bool iOSRunSetupLauncher(SDL_Window *window)
 			"Menu language: %s\n"
 			"Game text: %s\n"
 			"Online: %s%s\n"
-			"UI scale: %s%% · Sim: %s Hz\n\n"
+			"UI scale: %s%% / Sim: %s Hz\n\n"
 			"%s",
-			hasGameData() ? "ready (INIZH.big found)" : "MISSING — copy *.big to Documents",
-			langDisplayAscii(readIniKey("menu_language", "english").c_str()),
-			langDisplayAscii(readIniKey("game_text", "english").c_str()),
+			hasGameData() ? "ready (INIZH.big found)" : "MISSING - copy *.big to Documents",
+			langDisplayName(readIniKey("menu_language", "english").c_str()),
+			langDisplayName(readIniKey("game_text", "english").c_str()),
 			GeneralsOnline_iOS_HasSession() ? "signed in as " : "not signed in",
 			GeneralsOnline_iOS_HasSession() ? GeneralsOnline_iOS_SessionDisplayName() : "",
 			readIniKey("ui_scale", "130").c_str(),
 			readIniKey("sim_rate", "30").c_str(),
 			(cc && cc[0]) ? cc : "IPAFire 2026. All rights reserved.");
 
-		const int id = showMenu(window, L("setup_title"), home,
-			"Launch Game", "Online Account", "Language", "Graphics", "More...");
+		settleUI();
+		const char *homeButtons[] = {
+			"Launch Game", "Online Account", "Language", "Graphics", "More"
+		};
+		const int id = GX_iOS_ActionButtons(L("setup_title"), home, homeButtons, 5, "Quit");
 
 		if (id == 0) {
 			if (!hasGameData()) {
@@ -633,7 +634,8 @@ bool iOSRunSetupLauncher(SDL_Window *window)
 				continue;
 			}
 			applyGraphicsPrefs(window);
-			fprintf(stderr, "INFO: setup launcher → GameMain\n");
+			applyDeviceDefaultLanguage();
+			fprintf(stderr, "INFO: setup launcher -> GameMain\n");
 			return true;
 		}
 		if (id == 1) {
@@ -648,18 +650,22 @@ bool iOSRunSetupLauncher(SDL_Window *window)
 			showGraphicsPicker(window);
 			continue;
 		}
-		// More…
-		const int more = showMenu(window, "More",
-			"Help, data instructions, or exit Setup.",
-			"Help", "Game Data Help", "Quit", "Back"); // ASCII labels only
-		if (more == 0) {
-			showHelp(window);
-		} else if (more == 1) {
-			showDataHelp(window);
-		} else if (more == 2) {
-			fprintf(stderr, "INFO: setup launcher quit\n");
-			return false;
+		if (id == 4) {
+			settleUI();
+			const char *moreButtons[] = { "Help", "Game Data Help" };
+			const int more = GX_iOS_ActionButtons("More",
+				"Help, data instructions, or return to Setup.",
+				moreButtons, 2, "Back");
+			if (more == 0) {
+				showHelp(window);
+			} else if (more == 1) {
+				showDataHelp(window);
+			}
+			continue;
 		}
+		// Quit (cancel)
+		fprintf(stderr, "INFO: setup launcher quit\n");
+		return false;
 	}
 }
 

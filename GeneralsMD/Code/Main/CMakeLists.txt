@@ -76,11 +76,18 @@ target_sources(z_generals PRIVATE
     $<$<NOT:$<BOOL:${WIN32}>>:SDL3Main.cpp>
     # Linux stubs for P2-P3 platform functions (P2-P3 - TheSuperHackers @build 13/02/2026 BenderAI Session 37)
     $<$<NOT:$<BOOL:${WIN32}>>:LinuxStubs.cpp>
-    # iOS silent boot launcher (language / game-data / online gate)
+    # iOS Setup launcher + UIKit dialogs (Android SetupActivity / AlertDialog parity)
     $<$<AND:$<NOT:$<BOOL:${WIN32}>>,$<BOOL:${APPLE}>>:iOSLauncher.cpp>
+    $<$<AND:$<NOT:$<BOOL:${WIN32}>>,$<BOOL:${APPLE}>>:iOSNativeDialogs.mm>
     # IPAFire store copyright compiled into binary (hard to strip)
     $<$<AND:$<NOT:$<BOOL:${WIN32}>>,$<BOOL:${APPLE}>>:GXIPAFireBrand.cpp>
 )
+
+if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  enable_language(OBJCXX)
+  target_link_libraries(z_generals PRIVATE "-framework UIKit")
+  set_source_files_properties(iOSNativeDialogs.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+endif()
 
 # RC files optional for MinGW builds
 # Icon: LoadIcon() handles missing resource gracefully (uses default system icon)

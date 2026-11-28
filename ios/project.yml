@@ -33,7 +33,7 @@ targets:
       properties:
         CFBundleDisplayName: Generals ZH
         CFBundleShortVersionString: "1.04"
-        CFBundleVersion: "15"
+        CFBundleVersion: "16"
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UIRequiresFullScreen: true
