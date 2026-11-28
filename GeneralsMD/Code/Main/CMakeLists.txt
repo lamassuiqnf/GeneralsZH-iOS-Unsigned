@@ -84,9 +84,13 @@ target_sources(z_generals PRIVATE
 )
 
 if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
-  enable_language(OBJCXX)
+  # Avoid enable_language(OBJCXX) here — nested enable fails iOS configure.
+  # Compile the .mm as CXX forced to Objective-C++ instead.
+  set_source_files_properties(iOSNativeDialogs.mm PROPERTIES
+    LANGUAGE CXX
+    COMPILE_FLAGS "-x objective-c++ -fobjc-arc"
+  )
   target_link_libraries(z_generals PRIVATE "-framework UIKit")
-  set_source_files_properties(iOSNativeDialogs.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 endif()
 
 # RC files optional for MinGW builds
