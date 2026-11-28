@@ -106,8 +106,10 @@ namespace
 		{ "QuitNoSave.wnd",                 1.0f, 1.0f, TRUE, { nullptr } },
 		{ "PopupSaveLoad.wnd",              1.0f, 1.0f, TRUE, { nullptr } },
 		// Shell and both — keep options/dialogs inside safe margins on phones.
-		{ "OptionsMenu.wnd",                0.92f, 0.94f, TRUE, { nullptr }, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.04f },
-		{ "MessageBox.wnd",                 0.90f, 0.90f, TRUE, { nullptr }, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.05f },
+		// Fields after exclude: sharedWith, restsOn, moveAwayPrefix, wrapSlotPrefix,
+		// frameName, growMarkerName, margin (do not pad an extra nullptr before margin).
+		{ "OptionsMenu.wnd",                0.92f, 0.94f, TRUE, { nullptr }, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.04f },
+		{ "MessageBox.wnd",                 0.90f, 0.90f, TRUE, { nullptr }, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.05f },
 		{ "DifficultySelect.wnd",           1.0f, 1.0f, TRUE, { nullptr } },
 		// GeneralsX @tweak iOS 28/11/2026 Keep main-menu chrome inside the safe area so
 		// edge labels/buttons are not clipped on phones and tablets.
