@@ -148,7 +148,7 @@ static void iosShowNoGameDataDialog(SDL_Window *window)
 	}
 }
 
-// Implemented in iOSLauncher.cpp — silent iOS boot (language / data / online).
+// Implemented in iOSLauncher.cpp — pre-game Setup (Android SetupActivity parity).
 bool iOSRunSetupLauncher(SDL_Window *window);
 #endif
 

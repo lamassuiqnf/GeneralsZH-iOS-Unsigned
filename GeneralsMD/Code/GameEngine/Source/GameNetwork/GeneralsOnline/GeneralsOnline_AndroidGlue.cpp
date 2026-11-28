@@ -335,21 +335,10 @@ bool TryStartGeneralsOnline()
 		return ConnectWithSession(session);
 	}
 
-	// No saved session: start GeneralsOnline device-code login in the browser
-	// (same end state as the Android launcher sign-in).
-	fprintf(stderr, "DEBUG-ONLINE: no session — starting BeginLogin device-code flow\n");
-	if (NGMP_OnlineServicesManager::GetInstance() == nullptr) {
-		NGMP_OnlineServicesManager::CreateInstance();
-		NGMP_OnlineServicesManager::GetInstance()->Init();
-	}
-	NGMP_OnlineServices_AuthInterface *pAuthInterface =
-		NGMP_OnlineServicesManager::GetInterface<NGMP_OnlineServices_AuthInterface>();
-	if (pAuthInterface == nullptr) {
-		return false;
-	}
-	EnsureDeviceIdentity(session);
-	pAuthInterface->BeginLogin();
-	return true;
+	// No saved session: Android/iOS launchers own device-code Sign In / Sign Up.
+	// Do not BeginLogin here — that path crashed on iOS (local gamecode + mid-frame Safari).
+	fprintf(stderr, "DEBUG-ONLINE: no session — use Setup launcher Online Account first\n");
+	return false;
 }
 
 #else // neither Android nor iOS

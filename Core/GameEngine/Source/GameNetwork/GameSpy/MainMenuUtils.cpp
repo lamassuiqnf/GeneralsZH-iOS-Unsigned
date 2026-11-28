@@ -857,13 +857,14 @@ void StartPatchCheck()
 	{
 		return;
 	}
-	// OK opens the website (Sign In / Sign Up); Cancel just dismisses.
+	// No launcher session yet — point players at Setup Online Account (Android parity).
 	MessageBoxOkCancel(
 		TheGameText->fetchOrSubstitute("GX:OnlineSignInTitle", L"GeneralsOnline"),
 		TheGameText->fetchOrSubstitute("GX:OnlineNeedsSignIn",
 			L"Online uses GeneralsOnline — not the old EA servers.\n\n"
-			L"Sign up or Sign in on the website (playgenerals.online), then return here and tap Online again.\n\n"
-			L"Tap OK to open the Sign In / Sign Up page."),
+			L"Sign In / Sign Up from the Setup launcher (Online Account) before playing,\n"
+			L"same as Android. Then tap Online again.\n\n"
+			L"Tap OK to open the website, or relaunch the app to open Setup."),
 		openGeneralsOnlineSignInCallback,
 		noPatchBeforeOnlineCallback);
 	return;

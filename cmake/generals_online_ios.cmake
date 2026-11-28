@@ -45,6 +45,7 @@ target_compile_definitions(z_generals PRIVATE
 if(SAGE_IOS_GENERALS_ONLINE_FULL AND TARGET z_gameengine)
   set(_GO_SRCS
     "${_GO_SRC_DIR}/GeneralsOnline_AndroidGlue.cpp"
+    "${_GO_SRC_DIR}/GeneralsOnline_iOSLauncherAuth.cpp"
     "${_GO_SRC_DIR}/GeneralsOnline_iOSStubs.cpp"
     "${_GO_SRC_DIR}/GeneralsOnline_Settings.cpp"
     "${_GO_SRC_DIR}/HTTP/HTTPManager.cpp"
@@ -75,6 +76,10 @@ if(SAGE_IOS_GENERALS_ONLINE_FULL AND TARGET z_gameengine)
   )
   # iOSGlue must not define TryStartGeneralsOnline when FULL provides it.
   target_compile_definitions(z_generals PRIVATE SAGE_IOS_GENERALS_ONLINE_FULL=1)
+  # iOSLauncher.cpp calls GeneralsOnline_iOS_* from the FULL client.
+  target_include_directories(z_generals PRIVATE
+    "${CMAKE_SOURCE_DIR}/GeneralsMD/Code/GameEngine/Include"
+  )
 
   find_package(CURL CONFIG REQUIRED)
   target_link_libraries(z_gameengine PUBLIC CURL::libcurl)

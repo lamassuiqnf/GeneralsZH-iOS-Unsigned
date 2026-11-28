@@ -9,17 +9,16 @@ Unsigned IPA from GitHub Actions. Resign with AltStore / SideStore / TrollStore 
 1. Resign and install the IPA.
 2. Trust the certificate under **Settings → General → VPN & Device Management**.
 3. **Files → On My iPhone/iPad → Generals ZH** — copy your Steam (2732960) `*.big` files (`INIZH.big` + base archives).
-4. Open the app — **no Setup dialogs**; it boots straight in when data is present.
-
-If archives are missing you get a single **No Game Data** notice, then exit.
+4. Open the app — **Setup launcher** (Android-style): Launch Game, Online Account, Language, Graphics, Help.
+5. Copy retail data first; Launch Game stays blocked until `INIZH.big` is in Documents.
 
 ## Languages
 
-Arabic and other packs are in `Defaults/languages/` and copy to `Documents/data/<lang>/`. English uses retail CSF. Set `language=` in `gx-launcher.ini` to override.
+Arabic and other packs are in `Defaults/languages/` and copy to `Documents/data/<lang>/`. English uses retail CSF. Set `language=` in `gx-launcher.ini` or use Setup → Language.
 
 ## Online
 
-GeneralsOnline **FULL** client: Main Menu → Online opens Safari device-code login at playgenerals.online (Sign In / Sign Up on the website), then returns into the game lobby. Full ICE mesh uses GameNetworkingSockets when linked (`SAGE_IOS_GNS`). Mobile↔mobile only — no PC cross-play.
+**Sign In / Sign Up** happen in Setup → **Online Account** (Safari device-code, same as Android). That writes `Documents/generalsonline_session.txt`. Then Launch Game → Main Menu → Online joins the lobby. Do not rely on in-game browser login. Full ICE mesh uses GameNetworkingSockets when linked (`SAGE_IOS_GNS`). Mobile↔mobile only — no PC cross-play.
 
 ## Intro movies
 

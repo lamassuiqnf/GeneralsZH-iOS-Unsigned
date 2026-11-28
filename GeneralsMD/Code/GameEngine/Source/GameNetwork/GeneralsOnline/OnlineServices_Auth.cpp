@@ -18,6 +18,9 @@
 #if !defined(_WIN32)
 #include <SDL3/SDL.h>
 #endif
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 #include "GameNetwork/GameSpyOverlay.h"
 
 #if defined(USE_TEST_ENV)
@@ -272,12 +275,9 @@ void NGMP_OnlineServices_AuthInterface::BeginLogin()
 
 #if defined(_WIN32) && (!defined(_DEBUG) || defined(USE_TEST_ENV) || defined(USE_DEBUG_ON_LIVE_SERVER))
 		ShellExecuteA(NULL, "open", strURI.c_str(), NULL, NULL, SW_SHOWNORMAL);
-#elif defined(__APPLE__)
-		// GeneralsX @feature iOS 28/11/2026 Open GeneralsOnline device-code login in Safari.
-		SDL_OpenURL(strURI.c_str());
-#elif defined(__ANDROID__)
-		// Android launcher owns code generation + browser + polling; engine
-		// picks up the finished session from the marker file instead.
+#elif defined(__ANDROID__) || (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+		// Android + iOS: Setup launcher owns LoginCode + Safari + CheckLogin.
+		// Engine only consumes generalsonline_session.txt (no in-game browser).
 #else
 		SDL_OpenURL(strURI.c_str());
 #endif
@@ -322,10 +322,8 @@ void NGMP_OnlineServices_AuthInterface::DoReAuth()
 
 #if defined(_WIN32) && (!defined(_DEBUG) || defined(USE_TEST_ENV) || defined(USE_DEBUG_ON_LIVE_SERVER))
 	ShellExecuteA(NULL, "open", strURI.c_str(), NULL, NULL, SW_SHOWNORMAL);
-#elif defined(__APPLE__)
-	SDL_OpenURL(strURI.c_str());
-#elif defined(__ANDROID__)
-	// Android launcher owns the browser/code flow.
+#elif defined(__ANDROID__) || (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+	// Launcher owns the browser/code flow (Android Setup / iOS Setup).
 #else
 	SDL_OpenURL(strURI.c_str());
 #endif
