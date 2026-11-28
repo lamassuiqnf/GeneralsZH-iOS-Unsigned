@@ -45,6 +45,7 @@ target_compile_definitions(z_generals PRIVATE
 if(SAGE_IOS_GENERALS_ONLINE_FULL AND TARGET z_gameengine)
   set(_GO_SRCS
     "${_GO_SRC_DIR}/GeneralsOnline_AndroidGlue.cpp"
+    "${_GO_SRC_DIR}/GeneralsOnline_iOSStubs.cpp"
     "${_GO_SRC_DIR}/GeneralsOnline_Settings.cpp"
     "${_GO_SRC_DIR}/HTTP/HTTPManager.cpp"
     "${_GO_SRC_DIR}/HTTP/HTTPRequest.cpp"
