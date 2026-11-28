@@ -114,7 +114,7 @@ cat > "${APP}/Info.plist" <<EOF
 	<key>CFBundleShortVersionString</key>
 	<string>1.04</string>
 	<key>CFBundleVersion</key>
-	<string>14</string>
+	<string>15</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

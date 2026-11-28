@@ -14,7 +14,12 @@ Unsigned IPA from GitHub Actions. Resign with AltStore / SideStore / TrollStore 
 
 ## Languages
 
-Arabic and other packs are in `Defaults/languages/` and copy to `Documents/data/<lang>/`. English uses retail CSF. Set `language=` in `gx-launcher.ini` or use Setup → Language.
+Setup → **Language** has two settings (same as Android/MYSOREZ):
+
+- **Menu / popup language** — Setup dialogs (`menu_language=` in `gx-launcher.ini`)
+- **Game text language** — in-game strings (`game_text=` + `Documents/game_language.cfg`)
+
+Packs live under `Defaults/languages/` and copy to `Documents/data/<lang>/`. English uses retail CSF. Restart after changing game text.
 
 ## Online
 

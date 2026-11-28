@@ -163,30 +163,140 @@ static void ensureLanguagePacksFromBundle()
 	SDL_free(const_cast<char *>(base));
 }
 
-static void applyLanguage(const std::string &chosen)
+// MYSOREZ / Android LocaleHelper parity:
+// - menu_language  → Setup / popup dialogs (GX_MENU_LANGUAGE)
+// - game_text      → in-game string tables (GENERALSX_TEXT_LANGUAGE + game_language.cfg)
+// Never put non-ASCII in SDL_MessageBox button titles (iOS crash).
+
+static const char *kGameLangTokens[] = {
+	"english", "arabic", "brazilian", "chinese", "french", "german",
+	"indonesian", "interslavic", "korean", "persian", "polish",
+	"russian", "spanish", "ukrainian", nullptr
+};
+
+static const char *langDisplayAscii(const char *token)
 {
-	if (chosen.empty()) {
+	if (!token || !*token) return "English";
+	if (strcmp(token, "arabic") == 0) return "Arabic";
+	if (strcmp(token, "brazilian") == 0) return "Portuguese (BR)";
+	if (strcmp(token, "chinese") == 0) return "Chinese";
+	if (strcmp(token, "french") == 0) return "French";
+	if (strcmp(token, "german") == 0) return "German";
+	if (strcmp(token, "indonesian") == 0) return "Indonesian";
+	if (strcmp(token, "interslavic") == 0) return "Interslavic";
+	if (strcmp(token, "korean") == 0) return "Korean";
+	if (strcmp(token, "persian") == 0) return "Persian";
+	if (strcmp(token, "polish") == 0) return "Polish";
+	if (strcmp(token, "russian") == 0) return "Russian";
+	if (strcmp(token, "spanish") == 0) return "Spanish";
+	if (strcmp(token, "ukrainian") == 0) return "Ukrainian";
+	return "English";
+}
+
+static std::string gameLanguageCfgPath()
+{
+	const std::string docs = documentsPath();
+	return docs.empty() ? std::string() : docs + "/game_language.cfg";
+}
+
+static void writeGameLanguageCfg(const std::string &token)
+{
+	const std::string path = gameLanguageCfgPath();
+	if (path.empty() || token.empty()) {
 		return;
 	}
-	writeIniKey("language", chosen.c_str());
-	setenv("GX_LANGUAGE", chosen.c_str(), 1);
-	setenv("GENERALSX_TEXT_LANGUAGE", chosen.c_str(), 1);
+	FILE *f = fopen(path.c_str(), "w");
+	if (!f) {
+		return;
+	}
+	fprintf(f, "%s\n", token.c_str());
+	fclose(f);
+}
+
+static std::string readGameLanguageCfg()
+{
+	const std::string path = gameLanguageCfgPath();
+	if (path.empty()) {
+		return {};
+	}
+	FILE *f = fopen(path.c_str(), "r");
+	if (!f) {
+		return {};
+	}
+	char buf[128] = {0};
+	if (!fgets(buf, sizeof(buf), f)) {
+		fclose(f);
+		return {};
+	}
+	fclose(f);
+	size_t n = strlen(buf);
+	while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' ')) {
+		buf[--n] = '\0';
+	}
+	return buf;
+}
+
+static void applyMenuLanguage(const std::string &token)
+{
+	std::string t = token.empty() ? "english" : token;
+	writeIniKey("menu_language", t.c_str());
+	// Legacy key some builds still read for launcher UI.
+	writeIniKey("language", t.c_str());
+	setenv("GX_MENU_LANGUAGE", t.c_str(), 1);
+	setenv("GX_LANGUAGE", t.c_str(), 1);
+}
+
+static void applyGameTextLanguage(const std::string &token)
+{
+	std::string t = token.empty() ? "english" : token;
+	writeIniKey("game_text", t.c_str());
+	writeGameLanguageCfg(t);
+	setenv("GENERALSX_TEXT_LANGUAGE", t.c_str(), 1);
+	setenv("CNC_ZH_LANGUAGE", t.c_str(), 1);
 }
 
 static void applyDeviceDefaultLanguage()
 {
-	std::string chosen;
-	const char *existing = getenv("GX_LANGUAGE");
-	if (existing && *existing) {
-		chosen = existing;
-	} else {
-		chosen = readIniKey("language");
-		if (chosen.empty()) {
-			const char *lang = getenv("LANG");
-			chosen = (lang && strncmp(lang, "ar", 2) == 0) ? "arabic" : "english";
-		}
+	// Menu / popup language (Setup dialogs).
+	std::string menu = readIniKey("menu_language");
+	if (menu.empty()) {
+		menu = readIniKey("language"); // migrate older single-key installs
 	}
-	applyLanguage(chosen);
+	if (menu.empty()) {
+		const char *lang = getenv("LANG");
+		menu = (lang && strncmp(lang, "ar", 2) == 0) ? "arabic" : "english";
+	}
+	applyMenuLanguage(menu);
+
+	// Game text language — independent (Android LocaleHelper.PREF_GAME_TEXT_TOKEN).
+	std::string game = readIniKey("game_text");
+	if (game.empty()) {
+		game = readGameLanguageCfg();
+	}
+	if (game.empty()) {
+		game = "english";
+	}
+	applyGameTextLanguage(game);
+}
+
+// Setup / popup strings for the chosen menu language (ASCII-safe where needed).
+static const char *L(const char *key)
+{
+	const std::string menu = readIniKey("menu_language", "english");
+	const bool ar = (menu == "arabic");
+	const bool ru = (menu == "russian");
+	if (strcmp(key, "setup_title") == 0) {
+		if (ar) return "Generals ZH — Setup";
+		if (ru) return "Generals ZH — Setup";
+		return "Generals ZH — Setup";
+	}
+	if (strcmp(key, "lang_title") == 0) return "Language";
+	if (strcmp(key, "menu_lang") == 0) return "Menu / popup language";
+	if (strcmp(key, "game_lang") == 0) return "Game text language";
+	if (strcmp(key, "back") == 0) return "Back";
+	if (strcmp(key, "ok") == 0) return "OK";
+	(void)ar; (void)ru;
+	return key;
 }
 
 static void ensureIntroMoviesReady()
@@ -324,53 +434,89 @@ static void showHelp(SDL_Window *window)
 	}
 }
 
+// ASCII-only button labels — non-ASCII SDL_MessageBox buttons crash on iOS.
+static const char *pickLanguageToken(SDL_Window *window, const char *title, const char *current)
+{
+	char body[700];
+	snprintf(body, sizeof(body),
+		"%s\n\nCurrent: %s\n\n"
+		"Button labels are English (ASCII) to avoid an iOS dialog crash.\n"
+		"The chosen pack still applies fully.",
+		title, langDisplayAscii(current));
+	const int id = showMenu(window, title, body,
+		"English", "Arabic", "More...", "Back");
+	if (id == 0) return "english";
+	if (id == 1) return "arabic";
+	if (id != 2) return nullptr;
+
+	const int id2 = showMenu(window, title,
+		"Choose a language:",
+		"French", "German", "Spanish", "Russian", "Chinese");
+	switch (id2) {
+	case 0: return "french";
+	case 1: return "german";
+	case 2: return "spanish";
+	case 3: return "russian";
+	case 4: return "chinese";
+	default: break;
+	}
+
+	const int id3 = showMenu(window, title,
+		"Choose a language:",
+		"Portuguese", "Korean", "Persian", "Polish", "Ukrainian");
+	switch (id3) {
+	case 0: return "brazilian";
+	case 1: return "korean";
+	case 2: return "persian";
+	case 3: return "polish";
+	case 4: return "ukrainian";
+	default: break;
+	}
+
+	const int id4 = showMenu(window, title,
+		"Choose a language:",
+		"Indonesian", "Interslavic", "Back");
+	if (id4 == 0) return "indonesian";
+	if (id4 == 1) return "interslavic";
+	return nullptr;
+}
+
 static void showLanguagePicker(SDL_Window *window)
 {
-	static const char *langs[] = {
-		"english", "arabic", "brazilian", "chinese", "french", "german",
-		"indonesian", "korean", "persian", "polish", "russian", "spanish",
-		"ukrainian", nullptr
-	};
-	char body[900];
+	char body[800];
 	snprintf(body, sizeof(body),
-		"Current: %s\n\nPick a language pack (installed to Documents/data).",
-		readIniKey("language", "english").c_str());
-	const int id = showMenu(window, "Language / اللغة", body,
-		"English", "Arabic", "More…", "Back");
+		"Android / MYSOREZ parity — two separate settings:\n\n"
+		"Menu / popup language: %s\n"
+		"Game text language: %s\n\n"
+		"Menu language affects Setup dialogs.\n"
+		"Game text affects in-game UI strings (restart after change).",
+		langDisplayAscii(readIniKey("menu_language", "english").c_str()),
+		langDisplayAscii(readIniKey("game_text", "english").c_str()));
+	const int id = showMenu(window, L("lang_title"), body,
+		"Menu language", "Game text", "Back");
 	if (id == 0) {
-		applyLanguage("english");
-	} else if (id == 1) {
-		applyLanguage("arabic");
-	} else if (id == 2) {
-		const int id2 = showMenu(window, "More languages",
-			"Choose a pack:",
-			"French", "German", "Spanish", "Russian", "Chinese");
-		const char *pick = nullptr;
-		switch (id2) {
-		case 0: pick = "french"; break;
-		case 1: pick = "german"; break;
-		case 2: pick = "spanish"; break;
-		case 3: pick = "russian"; break;
-		case 4: pick = "chinese"; break;
-		default: break;
-		}
+		const char *pick = pickLanguageToken(window, L("menu_lang"),
+			readIniKey("menu_language", "english").c_str());
 		if (pick) {
-			applyLanguage(pick);
-		} else {
-			const int id3 = showMenu(window, "More languages",
-				"Choose a pack:",
-				"Portuguese", "Korean", "Persian", "Polish", "Ukrainian");
-			switch (id3) {
-			case 0: applyLanguage("brazilian"); break;
-			case 1: applyLanguage("korean"); break;
-			case 2: applyLanguage("persian"); break;
-			case 3: applyLanguage("polish"); break;
-			case 4: applyLanguage("ukrainian"); break;
-			default: break;
-			}
+			applyMenuLanguage(pick);
+			char msg[256];
+			snprintf(msg, sizeof(msg), "Menu / popup language set to %s.", langDisplayAscii(pick));
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, L("lang_title"), msg, window);
+		}
+	} else if (id == 1) {
+		const char *pick = pickLanguageToken(window, L("game_lang"),
+			readIniKey("game_text", "english").c_str());
+		if (pick) {
+			applyGameTextLanguage(pick);
+			char msg[320];
+			snprintf(msg, sizeof(msg),
+				"Game text language set to %s.\n\n"
+				"Launch Game (or restart) so string tables reload.",
+				langDisplayAscii(pick));
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, L("lang_title"), msg, window);
 		}
 	}
-	(void)langs;
+	(void)kGameLangTokens;
 }
 
 static void showGraphicsPicker(SDL_Window *window)
@@ -464,20 +610,22 @@ bool iOSRunSetupLauncher(SDL_Window *window)
 		snprintf(home, sizeof(home),
 			"Generals ZH Setup (Android-style)\n\n"
 			"Data: %s\n"
-			"Language: %s\n"
+			"Menu language: %s\n"
+			"Game text: %s\n"
 			"Online: %s%s\n"
 			"UI scale: %s%% · Sim: %s Hz\n\n"
 			"%s",
 			hasGameData() ? "ready (INIZH.big found)" : "MISSING — copy *.big to Documents",
-			readIniKey("language", "english").c_str(),
+			langDisplayAscii(readIniKey("menu_language", "english").c_str()),
+			langDisplayAscii(readIniKey("game_text", "english").c_str()),
 			GeneralsOnline_iOS_HasSession() ? "signed in as " : "not signed in",
 			GeneralsOnline_iOS_HasSession() ? GeneralsOnline_iOS_SessionDisplayName() : "",
 			readIniKey("ui_scale", "130").c_str(),
 			readIniKey("sim_rate", "30").c_str(),
-			(cc && cc[0]) ? cc : "© IPAFire 2026. All rights reserved.");
+			(cc && cc[0]) ? cc : "IPAFire 2026. All rights reserved.");
 
-		const int id = showMenu(window, "Generals ZH — Setup", home,
-			"Launch Game", "Online Account", "Language", "Graphics", "More…");
+		const int id = showMenu(window, L("setup_title"), home,
+			"Launch Game", "Online Account", "Language", "Graphics", "More...");
 
 		if (id == 0) {
 			if (!hasGameData()) {
@@ -503,7 +651,7 @@ bool iOSRunSetupLauncher(SDL_Window *window)
 		// More…
 		const int more = showMenu(window, "More",
 			"Help, data instructions, or exit Setup.",
-			"Help", "Game Data Help", "Quit", "Back");
+			"Help", "Game Data Help", "Quit", "Back"); // ASCII labels only
 		if (more == 0) {
 			showHelp(window);
 		} else if (more == 1) {

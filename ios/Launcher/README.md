@@ -6,7 +6,7 @@ Matches the Android `SetupActivity` pre-game flow:
 |-----|----------------------------------|-------------------------------|
 | Home | Launch Game / data status | Prefs + instructions |
 | Online Account | Safari device-code → `generalsonline_session.txt` | Status + site link |
-| Language | All packs | Picker → `gx-launcher.ini` |
+| Language | Menu/popup + Game text (separate, like Android) | Dual pickers → `menu_language` / `game_text` + `game_language.cfg` |
 | Graphics | 30/60 Hz + UI scale | Sim rate |
 | Help | IPAFire © / Telegram / site | Links |
 

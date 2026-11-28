@@ -39,6 +39,7 @@
 #include <cstring>
 #include <string>
 #include <fstream>
+#include <vector>
 #endif
 
 #include "gamespy/ghttp/ghttp.h"
@@ -1609,13 +1610,16 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			else if( controlID == getUpdateID )
 			{
 #if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
-				// Cycle game text language (all packs bundled like Android).
+				// Cycle GAME text language only (menu language stays in Setup).
 				static const char *kLangs[] = {
 					"english", "arabic", "brazilian", "chinese", "french", "german",
 					"indonesian", "interslavic", "korean", "persian", "polish",
 					"russian", "spanish", "ukrainian", nullptr
 				};
-				const char *cur = getenv("GX_LANGUAGE");
+				const char *cur = getenv("GENERALSX_TEXT_LANGUAGE");
+				if (!cur || !*cur) {
+					cur = getenv("GX_LANGUAGE");
+				}
 				int idx = 0;
 				if (cur && *cur) {
 					for (int i = 0; kLangs[i]; ++i) {
@@ -1626,20 +1630,40 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 					}
 				}
 				idx = (idx + 1) % (int)(sizeof(kLangs) / sizeof(kLangs[0]) - 1);
-				setenv("GX_LANGUAGE", kLangs[idx], 1);
 				setenv("GENERALSX_TEXT_LANGUAGE", kLangs[idx], 1);
+				setenv("CNC_ZH_LANGUAGE", kLangs[idx], 1);
 				const char *home = getenv("HOME");
 				if (home && *home) {
-					std::string path = std::string(home) + "/Documents/gx-launcher.ini";
-					std::ofstream out(path, std::ios::trunc);
-					if (out) {
-						out << "language=" << kLangs[idx] << "\n";
+					const std::string docs = std::string(home) + "/Documents";
+					const std::string iniPath = docs + "/gx-launcher.ini";
+					// Preserve other keys (menu_language, ui_scale, …).
+					std::vector<std::string> lines;
+					{
+						std::ifstream in(iniPath);
+						std::string line;
+						while (std::getline(in, line)) {
+							if (line.rfind("game_text=", 0) == 0 || line.rfind("language=", 0) == 0) {
+								continue;
+							}
+							if (!line.empty()) {
+								lines.push_back(line);
+							}
+						}
+					}
+					lines.push_back(std::string("game_text=") + kLangs[idx]);
+					std::ofstream out(iniPath, std::ios::trunc);
+					for (const auto &l : lines) {
+						out << l << "\n";
+					}
+					std::ofstream cfg(docs + "/game_language.cfg", std::ios::trunc);
+					if (cfg) {
+						cfg << kLangs[idx] << "\n";
 					}
 				}
 				UnicodeString title = TheGameText->fetchOrSubstitute("GX:LanguageTitle", L"Language");
 				UnicodeString body;
 				AsciiString msg;
-				msg.format("Language set to: %s\n\nRestart the app for full game text to reload.", kLangs[idx]);
+				msg.format("Game text set to: %s\n\nRestart the app so string tables reload. Menu language is changed in Setup.", kLangs[idx]);
 				body.translate(msg);
 				MessageBoxOk(title, body, nullptr);
 #elif defined(SAGE_UPDATE_CHECK)
